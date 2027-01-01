@@ -33,23 +33,25 @@
 - `KEYSTORE_PASSWORD` — пароль keystore
 - `KEY_ALIAS` — `teikerjob`
 
-### Включение CI (один раз)
+### CI включён и работает
 
-Workflow лежит в `ci/android.yml`. Чтобы GitHub Actions заработал, скопируйте его в `.github/workflows/android.yml`, закоммитьте и добавьте секреты:
+Workflow `.github/workflows/android.yml` запускается на каждый пуш в `main`: собирает подписанный APK и пересоздаёт GitHub Release `v<версия>` с ассетом `TeikerJOB-<версия>.apk` (~1,5–2 минуты).
+
+Секреты репозитория (уже прописаны): `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`.
+
+Чтобы выпустить обновление:
+
+1. Поднимите версию в `www/version.json`, `APP_VERSION` в `www/app.js` и `CACHE` в `www/sw.js`.
+2. Отправьте изменения в `main` (git push или `node scripts/push-repo.mjs`; если менялся workflow — с `PUSH_WORKFLOWS=1`).
+3. Дождитесь окончания Actions — релиз обновится, а установленные приложения увидят новую версию при следующей проверке.
+
+Локальная публикация без CI (запасной вариант):
 
 ```powershell
-gh auth refresh -h github.com -s workflow   # токену gh нужно право записи workflow-файлов
-New-Item -ItemType Directory -Force .github/workflows | Out-Null
-Copy-Item ci/android.yml .github/workflows/android.yml
-# commit + push обычным git
+node scripts/create-release.mjs ..\TeikerJOB-<версия>.apk   # создать Release с APK вручную
 ```
 
-Пока workflow не включён, релиз можно собрать и опубликовать локально:
-
-```powershell
-node scripts/push-repo.mjs                      # залить исходники (без workflow)
-node scripts/create-release.mjs ..\TeikerJOB-<версия>.apk   # создать Release с APK
-```
+`ci/android.yml` — резервная копия workflow на случай, если файл в `.github/workflows` недоступен.
 
 ## Локальная сборка
 
