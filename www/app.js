@@ -1,8 +1,8 @@
-/* Сменка — рабочий календарь. Чистый JS, без сборки. */
+/* TeikerShift — рабочий календарь. Чистый JS, без сборки. */
 'use strict';
 
-const APP_VERSION = '1.2.0';
-const APP_NAME = 'Сменка';
+const APP_VERSION = '1.3.0';
+const APP_NAME = 'TeikerShift';
 const REPO = 'Teikereu/TeikerJOB';
 const LS_KEY = 'teikerjob_v1'; // ключ хранения не меняем, чтобы сохранить данные пользователей
 
@@ -78,7 +78,10 @@ let view = { y: new Date().getFullYear(), m: new Date().getMonth() };
 let editingKey = null;
 let draft = null;
 let latestRelease = null;
+let latestVersion = null;
 let saveTimer = null;
+let updatingNow = false;
+let updaterPlugin;
 
 function save() {
   try {
@@ -240,7 +243,9 @@ function renderCalendar() {
 function renderTodaySubtitle() {
   const t = new Date();
   const el = document.getElementById('todaySubtitle');
-  if (el) el.textContent = `${WD_FULL[t.getDay()]}, ${t.getDate()} ${MONTHS_GEN[t.getMonth()]}`;
+  if (!el) return;
+  const ny = t.getMonth() === 11 || (t.getMonth() === 0 && t.getDate() <= 10);
+  el.textContent = `${ny ? '❄ ' : ''}${WD_FULL[t.getDay()]}, ${t.getDate()} ${MONTHS_GEN[t.getMonth()]}`;
 }
 
 function monthStats(y, m) {
@@ -486,7 +491,7 @@ function syncSettingsUI() {
   const s = state.settings;
   document.documentElement.setAttribute('data-theme', s.theme);
   const tc = document.querySelector('meta[name="theme-color"]');
-  if (tc) tc.setAttribute('content', s.theme === 'dark' ? '#070a11' : '#eef1f7');
+  if (tc) tc.setAttribute('content', s.theme === 'dark' ? '#0a0716' : '#f3f0fb');
 
   document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('active', b.dataset.theme === s.theme));
   document.querySelectorAll('#firstDaySeg button').forEach(b => b.classList.toggle('active', Number(b.dataset.fd) === Number(s.firstDay)));
@@ -757,7 +762,7 @@ function bindStats() {
 
 /* ---------------- Экспорт / импорт ---------------- */
 function exportJson() {
-  return JSON.stringify({ app: 'Smenka', version: APP_VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2);
+  return JSON.stringify({ app: APP_NAME, version: APP_VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2);
 }
 
 function csvEscape(v) {
@@ -868,7 +873,7 @@ function bindDataSheet() {
   });
 }
 
-/* ---------------- Автообновление через GitHub ---------------- */
+/* ---------------- Автообновление через GitHub (внутри приложения) ---------------- */
 function cmpVer(a, b) {
   const pa = String(a).replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
   const pb = String(b).replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
@@ -891,6 +896,118 @@ function openExternal(url) {
   window.open(url, '_blank', 'noopener');
 }
 
+/* Нативный плагин Updater (android/app/src/main/java/.../UpdaterPlugin.java):
+   скачивает APK и открывает системный установщик без браузера. */
+function getUpdaterPlugin() {
+  if (updaterPlugin !== undefined) return updaterPlugin;
+  updaterPlugin = null;
+  try {
+    const C = window.Capacitor;
+    if (!C || typeof C.isNativePlatform !== 'function' || !C.isNativePlatform()) return updaterPlugin;
+    if (typeof C.isPluginAvailable === 'function' && !C.isPluginAvailable('Updater')) return updaterPlugin;
+    if (typeof C.registerPlugin === 'function') {
+      updaterPlugin = C.registerPlugin('Updater');
+    } else if (C.Plugins && C.Plugins.Updater) {
+      updaterPlugin = C.Plugins.Updater;
+    }
+  } catch (e) {
+    updaterPlugin = null;
+  }
+  return updaterPlugin;
+}
+
+function bannerDefaultSub() {
+  return latestVersion ? `v${latestVersion} · нажмите «Обновить»` : 'нажмите «Обновить»';
+}
+
+function setUpdateProgressText(msg) {
+  const p = document.getElementById('updateProgress');
+  if (p) p.textContent = msg || '';
+  const sub = document.getElementById('updateBannerSub');
+  if (sub) sub.textContent = msg || bannerDefaultSub();
+}
+
+function showUpdateBanner(rel, latest) {
+  latestRelease = rel;
+  if (latest) latestVersion = latest;
+  const b = document.getElementById('updateBanner');
+  if (!b) return;
+  if (state.settings.dismissedVersion && latest && cmpVer(state.settings.dismissedVersion, latest) >= 0 && !updatingNow) {
+    // пользователь скрыл именно эту версию — не показываем повторно до ручной проверки
+    document.getElementById('updateBtn').classList.remove('hidden');
+    return;
+  }
+  document.getElementById('updateBannerSub').textContent = bannerDefaultSub();
+  b.classList.remove('hidden');
+  b.style.animation = 'none';
+  void b.offsetWidth;
+  b.style.animation = '';
+  document.getElementById('updateBtn').classList.remove('hidden');
+}
+
+function hideUpdateBanner(dismiss) {
+  const b = document.getElementById('updateBanner');
+  if (b) b.classList.add('hidden');
+  if (dismiss && latestVersion) {
+    state.settings.dismissedVersion = latestVersion;
+    save();
+  }
+}
+
+async function startUpdate() {
+  if (updatingNow) return;
+  let rel = latestRelease;
+  if (!rel) {
+    const r = await checkForUpdates(false);
+    rel = r && r.release;
+  }
+  const apk = rel && (rel.assets || []).find(a => /\.apk$/i.test(a.name));
+  if (!apk) { toast('В релизе не найден APK'); return; }
+
+  const updater = getUpdaterPlugin();
+  if (!updater) {
+    // браузерная версия — просто открываем ссылку на скачивание
+    openExternal(apk.browser_download_url);
+    return;
+  }
+
+  updatingNow = true;
+  const btn = document.getElementById('updateDownload');
+  const bannerBtn = document.getElementById('updateBannerBtn');
+  if (btn) btn.disabled = true;
+  if (bannerBtn) { bannerBtn.disabled = true; bannerBtn.textContent = '…'; }
+  setUpdateProgressText('Скачиваю обновление…');
+
+  const poll = setInterval(async () => {
+    try {
+      const p = await updater.getProgress({});
+      if (p && p.busy && typeof p.percent === 'number' && p.percent >= 0) {
+        setUpdateProgressText(`Скачиваю обновление… ${p.percent}%`);
+      }
+    } catch (e) {}
+  }, 350);
+
+  try {
+    await updater.downloadAndInstall({ url: apk.browser_download_url });
+    setUpdateProgressText('Установщик открыт — нажмите «Установить»');
+    toast('Запускаю установщик обновления…');
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (msg.indexOf('INSTALL_PERMISSION') >= 0) {
+      setUpdateProgressText('Разрешите установку из этого источника и нажмите «Обновить» ещё раз');
+      toast('Разрешите установку из этого источника в открывшихся настройках');
+    } else {
+      setUpdateProgressText('Не удалось скачать обновление: ' + msg);
+      toast('Ошибка обновления: ' + msg);
+    }
+  } finally {
+    clearInterval(poll);
+    updatingNow = false;
+    if (btn) btn.disabled = false;
+    if (bannerBtn) { bannerBtn.disabled = false; bannerBtn.textContent = 'Обновить'; }
+  }
+}
+
 async function checkForUpdates(manual) {
   const statusEl = document.getElementById('updateStatus');
   const noteEl = document.getElementById('updateNote');
@@ -911,9 +1028,10 @@ async function checkForUpdates(manual) {
 
     if (!latest) throw new Error('нет тега у релиза');
     if (cmpVer(latest, APP_VERSION) > 0) {
+      latestVersion = latest;
       if (statusEl) statusEl.textContent = `доступно обновление ${latest}`;
-      if (noteEl) noteEl.textContent = `Есть новая версия ${latest} — нажмите на плашку «Обновление» вверху.`;
-      document.getElementById('updateBtn').classList.remove('hidden');
+      if (noteEl) noteEl.textContent = `Есть новая версия ${latest} — обновитесь прямо в приложении.`;
+      showUpdateBanner(rel, latest);
       if (manual) openUpdateSheet(rel, latest);
       return { available: true, latest, release: rel };
     }
@@ -931,35 +1049,135 @@ async function checkForUpdates(manual) {
 }
 
 function openUpdateSheet(rel, latest) {
+  if (rel) latestRelease = rel;
+  if (latest) latestVersion = latest;
+  const shownLatest = latestVersion || APP_VERSION;
   document.getElementById('updateTitle').textContent = 'Доступна новая версия';
   document.getElementById('updateFrom').textContent = 'v' + APP_VERSION;
-  document.getElementById('updateTo').textContent = 'v' + latest;
-  document.getElementById('updateNotes').textContent = (rel.body || '').trim() || 'Список изменений не указан.';
-  const assets = rel.assets || [];
-  const apk = assets.find(a => /\.apk$/i.test(a.name)) || null;
-  const link = apk ? apk.browser_download_url : (rel.html_url || '');
-  const dl = document.getElementById('updateDownload');
-  dl.href = link;
-  dl.textContent = apk ? 'Скачать APK' : 'Открыть релиз';
-  if (!link) dl.classList.add('hidden'); else dl.classList.remove('hidden');
+  document.getElementById('updateTo').textContent = 'v' + shownLatest;
+  document.getElementById('updateNotes').textContent = (rel && rel.body || '').trim() || 'Список изменений не указан.';
+  const updater = getUpdaterPlugin();
+  const btn = document.getElementById('updateDownload');
+  btn.textContent = updater ? 'Обновить сейчас' : 'Скачать APK';
+  btn.disabled = false;
+  document.getElementById('updateProgress').textContent = '';
   openSheet('updateBackdrop');
 }
 
 function bindUpdate() {
   document.getElementById('updateBtn').addEventListener('click', () => {
-    if (latestRelease) openUpdateSheet(latestRelease, (latestRelease.tag_name || '').replace(/^v/i, ''));
+    if (latestRelease) openUpdateSheet(latestRelease, latestVersion);
     else checkForUpdates(true);
   });
   document.getElementById('checkUpdateBtn').addEventListener('click', () => checkForUpdates(true));
-  const dl = document.getElementById('updateDownload');
-  dl.addEventListener('click', (ev) => {
-    const href = dl.getAttribute('href');
-    if (!href || href === '#') { ev.preventDefault(); return; }
-    if (dl.getAttribute('target') === '_blank') {
-      ev.preventDefault();
-      openExternal(href);
-    }
+
+  document.getElementById('updateDownload').addEventListener('click', () => {
+    if (getUpdaterPlugin()) { startUpdate(); return; }
+    const rel = latestRelease;
+    const apk = rel && (rel.assets || []).find(a => /\.apk$/i.test(a.name));
+    const url = apk ? apk.browser_download_url : (rel && rel.html_url);
+    if (url) openExternal(url);
   });
+
+  document.getElementById('updateBannerBtn').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    startUpdate();
+  });
+  document.getElementById('updateBanner').addEventListener('click', (ev) => {
+    if (ev.target && (ev.target.id === 'updateBannerBtn' || ev.target.id === 'updateBannerClose')) return;
+    if (latestRelease) openUpdateSheet(latestRelease, latestVersion);
+    else checkForUpdates(true);
+  });
+  document.getElementById('updateBannerClose').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    hideUpdateBanner(true);
+  });
+}
+
+/* ---------------- Новогодние украшения ---------------- */
+function initGarland() {
+  const g = document.getElementById('garland');
+  if (!g) return;
+  const colors = ['#c084fc', '#f0abfc', '#7dd3fc', '#86efac', '#fde68a', '#fca5a5'];
+  const n = 22;
+  let html = '';
+  for (let i = 0; i < n; i++) {
+    const c = colors[i % colors.length];
+    const delay = (Math.random() * 2.4).toFixed(2);
+    html += `<span class="bulb" style="--c:${c};animation-delay:-${delay}s"></span>`;
+  }
+  g.innerHTML = html;
+}
+
+function initSnow() {
+  const canvas = document.getElementById('snow');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W = 0, H = 0;
+  const flakes = [];
+  const COUNT = 46;
+
+  function makeFlake(randomY) {
+    return {
+      x: Math.random() * Math.max(1, W),
+      y: randomY ? Math.random() * Math.max(1, H) : -10,
+      r: 1 + Math.random() * 2.2,
+      s: 0.25 + Math.random() * 0.75,
+      drift: (Math.random() - 0.5) * 0.35,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.22 + Math.random() * 0.42
+    };
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.max(1, Math.floor(W * dpr));
+    canvas.height = Math.max(1, Math.floor(H * dpr));
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!flakes.length) for (let i = 0; i < COUNT; i++) flakes.push(makeFlake(true));
+  }
+
+  function flakeColor() {
+    return (state.settings.theme === 'light') ? 'rgba(140, 110, 220, 0.75)' : 'rgba(216, 204, 255, 0.95)';
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = flakeColor();
+    for (const f of flakes) {
+      ctx.globalAlpha = f.alpha;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  resize();
+  window.addEventListener('resize', () => { resize(); if (reduce) draw(); });
+
+  if (reduce) { draw(); return; }
+
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(40, now - last) / 16.67;
+    last = now;
+    for (const f of flakes) {
+      f.y += f.s * dt;
+      f.phase += 0.01 * dt;
+      f.x += Math.sin(f.phase) * 0.25 * dt + f.drift * dt;
+      if (f.y > H + 8) Object.assign(f, makeFlake(false));
+      if (f.x < -10) f.x = W + 10; else if (f.x > W + 10) f.x = -10;
+    }
+    draw();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
 }
 
 /* ---------------- Глобальные обработчики ---------------- */
@@ -1079,6 +1297,8 @@ function init() {
   bindDataSheet();
   bindStats();
   bindUpdate();
+  initGarland();
+  initSnow();
   renderCalendar();
   registerSW();
 

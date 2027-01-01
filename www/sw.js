@@ -1,5 +1,5 @@
 ﻿/* TeikerJOB service worker: РѕС„Р»Р°Р№РЅ-РєСЌС€ + Р°РІС‚РѕРѕР±РЅРѕРІР»РµРЅРёРµ РІРµР±-РІРµСЂСЃРёРё */
-const CACHE = 'smenka-1.2.0';
+const CACHE = 'teikershift-1.3.0';
 const ASSETS = [
   './',
   './index.html',
@@ -40,4 +40,5 @@ self.addEventListener('fetch', (event) => {
     }).catch(() => caches.match(req).then(hit => hit || caches.match('./index.html')))
   );
 });
+
 

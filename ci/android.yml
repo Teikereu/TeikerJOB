@@ -82,14 +82,14 @@ jobs:
       - name: Prepare APK
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
-          cp android/app/build/outputs/apk/release/app-release.apk "Smenka-${VERSION}.apk"
-          ls -la "Smenka-${VERSION}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "TeikerShift-${VERSION}.apk"
+          ls -la "TeikerShift-${VERSION}.apk"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Smenka-apk
-          path: Smenka-*.apk
+          name: TeikerShift-apk
+          path: TeikerShift-*.apk
 
       - name: Remove previous release for this tag (if any)
         env:
@@ -100,8 +100,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: Сменка v${{ steps.ver.outputs.version }}
+          name: TeikerShift v${{ steps.ver.outputs.version }}
           body_path: release-notes.md
-          files: Smenka-${{ steps.ver.outputs.version }}.apk
+          files: TeikerShift-${{ steps.ver.outputs.version }}.apk
           make_latest: true
           fail_on_unmatched_files: true

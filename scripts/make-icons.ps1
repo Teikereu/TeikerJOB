@@ -1,4 +1,4 @@
-# Draws the "Сменка" logo (vector-style, supersampled) and exports PWA + Android icons.
+﻿# Draws the "Сменка" logo (vector-style, supersampled) and exports PWA + Android icons.
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-icons.ps1
 Add-Type -AssemblyName System.Drawing
 
@@ -26,7 +26,7 @@ function New-LogoBitmap([int]$S, [string]$mask = 'rounded', [double]$contentScal
 
     # --- background gradient ---
     $bgRect = [System.Drawing.RectangleF]::new(0, 0, $big, $big)
-    $bgBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($bgRect, [System.Drawing.Color]::FromArgb(255, 32, 44, 72), [System.Drawing.Color]::FromArgb(255, 8, 11, 18), 135.0)
+    $bgBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($bgRect, [System.Drawing.Color]::FromArgb(255, 38, 28, 92), [System.Drawing.Color]::FromArgb(255, 8, 6, 20), 135.0)
 
     $clip = $null
     if ($mask -eq 'rounded') {
@@ -45,8 +45,8 @@ function New-LogoBitmap([int]$S, [string]$mask = 'rounded', [double]$contentScal
     $glowPath.AddEllipse($gx - $gr, $gy - $gr, $gr * 2, $gr * 2)
     $pgb = [System.Drawing.Drawing2D.PathGradientBrush]::new($glowPath)
     $pgb.CenterPoint = [System.Drawing.PointF]::new($gx, $gy)
-    $pgb.CenterColor = [System.Drawing.Color]::FromArgb(118, 255, 148, 20)
-    $pgb.SurroundColors = [System.Drawing.Color[]]@([System.Drawing.Color]::FromArgb(0, 255, 148, 20))
+    $pgb.CenterColor = [System.Drawing.Color]::FromArgb(135, 139, 92, 246)
+    $pgb.SurroundColors = [System.Drawing.Color[]]@([System.Drawing.Color]::FromArgb(0, 139, 92, 246))
     $g.FillPath($pgb, $glowPath)
 
     # --- content scaled around the centre ---
@@ -69,7 +69,7 @@ function New-LogoBitmap([int]$S, [string]$mask = 'rounded', [double]$contentScal
 
     # main "C" ring (open on the right, like a shift dial)
     $ringRect = [System.Drawing.RectangleF]::new([single]((512 - 250) * $k), [single]((512 - 250) * $k), [single](500 * $k), [single](500 * $k))
-    $ringBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($ringRect, [System.Drawing.Color]::FromArgb(255, 255, 214, 102), [System.Drawing.Color]::FromArgb(255, 255, 112, 0), 45.0)
+    $ringBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($ringRect, [System.Drawing.Color]::FromArgb(255, 226, 208, 255), [System.Drawing.Color]::FromArgb(255, 124, 58, 237), 45.0)
     $ringPen = [System.Drawing.Pen]::new($ringBrush, [single](78 * $k))
     $ringPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
     $ringPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
@@ -161,7 +161,7 @@ if (Test-Path $res) {
     $bgXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#131A2A</color>
+    <color name="ic_launcher_background">#120E33</color>
 </resources>
 "@
     Set-Content -Path (Join-Path $res "values\ic_launcher_background.xml") -Value $bgXml -Encoding UTF8

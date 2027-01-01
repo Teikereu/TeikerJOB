@@ -1,8 +1,8 @@
 {
 	"appId": "ru.teiker.teikerjob",
-	"appName": "Сменка",
+	"appName": "TeikerShift",
 	"webDir": "www",
-	"backgroundColor": "#070a11",
+	"backgroundColor": "#0a0716",
 	"android": {
 		"allowMixedContent": false,
 		"adjustMarginsForEdgeToEdge": "auto"

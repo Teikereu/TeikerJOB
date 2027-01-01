@@ -3,24 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#070a11">
+<meta name="theme-color" content="#0a0716">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Сменка — рабочий календарь</title>
+<title>TeikerShift — рабочий календарь</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<canvas id="snow" aria-hidden="true"></canvas>
 <div id="app">
 
   <header class="topbar">
     <div class="brand">
-      <img class="brand-img" src="icons/icon-192.png" alt="Сменка">
+      <img class="brand-img" src="icons/icon-192.png" alt="TeikerShift">
       <div class="brand-text">
-        <div class="brand-name">Смен<em>ка</em></div>
+        <div class="brand-name">Teiker<em>Shift</em></div>
         <div class="brand-sub" id="todaySubtitle">—</div>
       </div>
     </div>
@@ -33,6 +34,18 @@
       </button>
     </div>
   </header>
+
+  <div class="garland" id="garland" aria-hidden="true"></div>
+
+  <div class="update-banner hidden" id="updateBanner" role="button" tabindex="0">
+    <span class="update-banner-ico">✦</span>
+    <div class="update-banner-text">
+      <b>Доступно новое обновление</b>
+      <span id="updateBannerSub">—</span>
+    </div>
+    <button class="update-banner-btn" id="updateBannerBtn" type="button">Обновить</button>
+    <button class="update-banner-close" id="updateBannerClose" type="button" aria-label="Скрыть">✕</button>
+  </div>
 
   <section class="month-nav">
     <button id="prevMonth" class="nav-btn" aria-label="Предыдущий месяц">
@@ -51,8 +64,8 @@
       <svg class="ring" viewBox="0 0 100 100">
         <defs>
           <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#ffd166"/>
-            <stop offset="1" stop-color="#ff7a00"/>
+            <stop offset="0" stop-color="#e2d0ff"/>
+            <stop offset="1" stop-color="#7c3aed"/>
           </linearGradient>
         </defs>
         <circle cx="50" cy="50" r="42" class="ring-bg"/>
@@ -161,7 +174,7 @@
     <div class="sheet-grip"></div>
     <div class="sheet-head">
       <div>
-        <div class="sheet-kicker">Сменка</div>
+        <div class="sheet-kicker">TeikerShift</div>
         <h2>Настройки</h2>
       </div>
       <button class="icon-btn sheet-close" data-close="settingsBackdrop" aria-label="Закрыть">✕</button>
@@ -267,7 +280,7 @@
         <div class="update-card">
           <div class="update-row">
             <div>
-              <div class="update-name">Сменка</div>
+              <div class="update-name">TeikerShift</div>
               <div class="update-ver">Версия <span id="currentVersion">—</span> · <span id="updateStatus">проверка…</span></div>
             </div>
             <button class="btn-secondary small" id="checkUpdateBtn">Проверить</button>
@@ -279,7 +292,7 @@
 
       <div class="set-group">
         <div class="set-title">О приложении</div>
-        <p class="about-text">Сменка — рабочий календарь для сменных рабочих: отмечайте смены, часы, переработки, праздничные и свою стоимость смены. Данные хранятся только на устройстве. Автообновления — через <a class="link-inline" href="https://github.com/Teikereu/TeikerJOB" target="_blank" rel="noopener">GitHub</a>.</p>
+        <p class="about-text">TeikerShift — рабочий календарь для сменных рабочих: отмечайте смены, часы, переработки, праздничные и свою стоимость смены. Данные хранятся только на устройстве. Автообновление — прямо в приложении, через <a class="link-inline" href="https://github.com/Teikereu/TeikerJOB" target="_blank" rel="noopener">GitHub</a>.</p>
       </div>
     </div>
   </div>
@@ -322,7 +335,7 @@
       <button class="btn-primary" id="importDataBtn">Импортировать</button>
     </div>
     <textarea id="dataArea" rows="9" placeholder="Вставьте сюда JSON экспорта или CSV и нажмите «Импортировать». Для экспорта нажмите «Показать JSON» или «Показать CSV»."></textarea>
-    <p class="hint">JSON — полный бэкап (настройки + отметки). CSV — таблица «Дата;Статус;Часы;Заметка»; её можно вставить обратно в это же поле для импорта.</p>
+    <p class="hint">JSON — полный бэкап (настройки + отметки). CSV — таблица «Дата;Статус;Часы;Стоимость;Праздничный;Заметка»; её можно вставить обратно в это же поле для импорта.</p>
   </div>
 </div>
 
@@ -340,10 +353,11 @@
     <div class="update-body">
       <div class="update-versions"><span id="updateFrom">—</span> → <span id="updateTo">—</span></div>
       <div class="update-notes" id="updateNotes"></div>
+      <div class="update-progress" id="updateProgress"></div>
     </div>
     <div class="sheet-actions">
       <button class="btn-ghost" data-close="updateBackdrop">Позже</button>
-      <a class="btn-primary" id="updateDownload" href="#" target="_blank" rel="noopener">Скачать APK</a>
+      <button class="btn-primary" id="updateDownload" type="button">Обновить сейчас</button>
     </div>
   </div>
 </div>
