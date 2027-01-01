@@ -33,6 +33,24 @@
 - `KEYSTORE_PASSWORD` — пароль keystore
 - `KEY_ALIAS` — `teikerjob`
 
+### Включение CI (один раз)
+
+Workflow лежит в `ci/android.yml`. Чтобы GitHub Actions заработал, скопируйте его в `.github/workflows/android.yml`, закоммитьте и добавьте секреты:
+
+```powershell
+gh auth refresh -h github.com -s workflow   # токену gh нужно право записи workflow-файлов
+New-Item -ItemType Directory -Force .github/workflows | Out-Null
+Copy-Item ci/android.yml .github/workflows/android.yml
+# commit + push обычным git
+```
+
+Пока workflow не включён, релиз можно собрать и опубликовать локально:
+
+```powershell
+node scripts/push-repo.mjs                      # залить исходники (без workflow)
+node scripts/create-release.mjs ..\TeikerJOB-<версия>.apk   # создать Release с APK
+```
+
 ## Локальная сборка
 
 ```powershell

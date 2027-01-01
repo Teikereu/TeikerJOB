@@ -1,7 +1,9 @@
 // Публикация файлов проекта в GitHub через Git Data API (без git).
 // Использование: node scripts/push-repo.mjs
-import { readFile, stat } from 'node:fs/promises';
+//   PUSH_WORKFLOWS=1 — включить .github/workflows (нужен scope workflow у токена gh)
+import { readFile, readdir } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,20 +31,17 @@ const EXCLUDE_EXT = ['.apk', '.jks', '.keystore', '.log'];
 
 async function walk(dir, rel = '') {
   const out = [];
-  const entries = await (await import('node:fs/promises')).readdir(dir, { withFileTypes: true });
+  const entries = await readdir(dir, { withFileTypes: true });
   for (const e of entries) {
     const r = rel ? `${rel}/${e.name}` : e.name;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (EXCLUDE_DIRS.has(e.name)) continue;
-      // android/app/build, android/build etc. уже в EXCLUDE_DIRS по имени
       out.push(...await walk(full, r));
     } else if (e.isFile()) {
       if (EXCLUDE_FILES.has(e.name)) continue;
       if (EXCLUDE_EXT.some(x => e.name.endsWith(x))) continue;
-      // не пушим сгенерированные файлы сборки
       if (r.startsWith('android/app/src/main/assets/public/')) continue;
-      // токен без scope workflow не может писать в .github/workflows — кладём копию в ci/
       if (r.startsWith('.github/workflows/') && process.env.PUSH_WORKFLOWS !== '1') continue;
       out.push(r);
     }
@@ -50,73 +49,72 @@ async function walk(dir, rel = '') {
   return out;
 }
 
-const files = await walk(ROOT);
-console.log(`Файлов к загрузке: ${files.length}`);
+function gitBlobSha(buf) {
+  return createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+}
 
-// 1) blobs (параллельно, до 6)
-async function blobFor(rel) {
+const files = await walk(ROOT);
+
+// текущее состояние ветки
+let headSha = null, remoteTreeSha = null, remoteBlobs = new Map();
+const refRes = await api(`/repos/${OWNER}/${REPO}/git/ref/heads/${BRANCH}`);
+if (refRes.ok) {
+  headSha = (await refRes.json()).object.sha;
+  const c = await api(`/repos/${OWNER}/${REPO}/git/commits/${headSha}`);
+  if (c.ok) remoteTreeSha = (await c.json()).tree.sha;
+  if (remoteTreeSha) {
+    const t = await api(`/repos/${OWNER}/${REPO}/git/trees/${remoteTreeSha}?recursive=1`);
+    if (t.ok) {
+      const j = await t.json();
+      for (const e of j.tree || []) if (e.type === 'blob') remoteBlobs.set(e.path, e.sha);
+    }
+  }
+}
+
+// отбираем только изменённые/новые файлы
+const tree = [];
+let unchanged = 0;
+for (const rel of files) {
   const buf = await readFile(path.join(ROOT, rel));
+  const sha = gitBlobSha(buf);
+  if (remoteBlobs.get(rel) === sha) { unchanged++; continue; }
   const res = await api(`/repos/${OWNER}/${REPO}/git/blobs`, {
     method: 'POST',
     body: JSON.stringify({ content: buf.toString('base64'), encoding: 'base64' })
   });
   if (!res.ok) throw new Error(`blob ${rel}: ${res.status} ${await res.text()}`);
   const j = await res.json();
-  return { path: rel, mode: '100644', type: 'blob', sha: j.sha };
+  tree.push({ path: rel, mode: '100644', type: 'blob', sha: j.sha });
+  console.log('  изменён:', rel);
+  await new Promise(r => setTimeout(r, 120));
 }
 
-const tree = [];
-const queue = [...files];
-const workers = Array.from({ length: 6 }, async () => {
-  while (queue.length) {
-    const rel = queue.shift();
-    tree.push(await blobFor(rel));
-  }
-});
-await Promise.all(workers);
-
-// 2) текущий head (может отсутствовать в пустом репо — тут он есть)
-let headSha = null, baseTree = null;
-const refRes = await api(`/repos/${OWNER}/${REPO}/git/ref/heads/${BRANCH}`);
-if (refRes.ok) {
-  headSha = (await refRes.json()).object.sha;
-  const c = await api(`/repos/${OWNER}/${REPO}/git/commits/${headSha}`);
-  if (c.ok) baseTree = (await c.json()).tree.sha;
+if (!tree.length) {
+  console.log(`Нечего пушить: все ${files.length} файлов уже актуальны (${unchanged} без изменений)`);
+  process.exit(0);
 }
 
-// 3) дерево
 const tRes = await api(`/repos/${OWNER}/${REPO}/git/trees`, {
   method: 'POST',
-  body: JSON.stringify({ base_tree: baseTree || undefined, tree })
+  body: JSON.stringify({ base_tree: remoteTreeSha || undefined, tree })
 });
-if (!tRes.ok) {
-  console.error('TREE ERROR', tRes.status, await tRes.text());
-  process.exit(1);
-}
+if (!tRes.ok) { console.error('TREE ERROR', tRes.status, await tRes.text()); process.exit(1); }
 const treeSha = (await tRes.json()).sha;
 
-// 4) коммит
 const cRes = await api(`/repos/${OWNER}/${REPO}/git/commits`, {
   method: 'POST',
   body: JSON.stringify({
-    message: 'TeikerJOB v1.0.0: приложение, Android-проект, CI и автообновление через GitHub Releases',
+    message: `TeikerJOB: обновление файлов (${tree.length})`,
     tree: treeSha,
     parents: headSha ? [headSha] : []
   })
 });
-if (!cRes.ok) {
-  console.error('COMMIT ERROR', cRes.status, await cRes.text());
-  process.exit(1);
-}
+if (!cRes.ok) { console.error('COMMIT ERROR', cRes.status, await cRes.text()); process.exit(1); }
 const commitSha = (await cRes.json()).sha;
 
-// 5) обновление ветки
 const uRes = await api(`/repos/${OWNER}/${REPO}/git/refs/heads/${BRANCH}`, {
   method: 'PATCH',
   body: JSON.stringify({ sha: commitSha, force: true })
 });
-if (!uRes.ok) {
-  console.error('REF ERROR', uRes.status, await uRes.text());
-  process.exit(1);
-}
-console.log('OK commit', commitSha);
+if (!uRes.ok) { console.error('REF ERROR', uRes.status, await uRes.text()); process.exit(1); }
+console.log(`OK commit ${commitSha}: изменено ${tree.length}, без изменений ${unchanged}`);
