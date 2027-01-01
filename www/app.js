@@ -1,7 +1,7 @@
 /* TeikerShift — рабочий календарь. Чистый JS, без сборки. */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const APP_NAME = 'TeikerShift';
 const REPO = 'Teikereu/TeikerJOB';
 const LS_KEY = 'teikerjob_v1'; // ключ хранения не меняем, чтобы сохранить данные пользователей
@@ -82,6 +82,7 @@ let latestVersion = null;
 let saveTimer = null;
 let updatingNow = false;
 let updaterPlugin;
+let snowCtl = null;
 
 function save() {
   try {
@@ -478,12 +479,16 @@ function openSheet(id) {
   if (!el) return;
   el.classList.add('open');
   document.body.style.overflow = 'hidden';
+  if (snowCtl) snowCtl.pause();
 }
 function closeSheet(id) {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove('open');
-  if (!document.querySelector('.sheet-backdrop.open')) document.body.style.overflow = '';
+  if (!document.querySelector('.sheet-backdrop.open')) {
+    document.body.style.overflow = '';
+    if (snowCtl) snowCtl.resume();
+  }
 }
 
 /* ---------------- Настройки ---------------- */
@@ -1117,14 +1122,22 @@ function initSnow() {
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let W = 0, H = 0;
   const flakes = [];
-  const COUNT = 46;
+  let rafId = 0;
+  let paused = false;
+  let lastDraw = 0;
+  let last = 0;
+  const FRAME_MS = 33; // ~30 fps — плавно и не грузит телефон
+
+  function count() {
+    return Math.min(30, Math.max(16, Math.round((window.innerWidth || 360) / 26)));
+  }
 
   function makeFlake(randomY) {
     return {
       x: Math.random() * Math.max(1, W),
       y: randomY ? Math.random() * Math.max(1, H) : -10,
-      r: 1 + Math.random() * 2.2,
-      s: 0.25 + Math.random() * 0.75,
+      r: 1 + Math.random() * 2.0,
+      s: 0.25 + Math.random() * 0.65,
       drift: (Math.random() - 0.5) * 0.35,
       phase: Math.random() * Math.PI * 2,
       alpha: 0.22 + Math.random() * 0.42
@@ -1132,14 +1145,16 @@ function initSnow() {
   }
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     W = window.innerWidth; H = window.innerHeight;
     canvas.width = Math.max(1, Math.floor(W * dpr));
     canvas.height = Math.max(1, Math.floor(H * dpr));
     canvas.style.width = W + 'px';
     canvas.style.height = H + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!flakes.length) for (let i = 0; i < COUNT; i++) flakes.push(makeFlake(true));
+    const need = count();
+    while (flakes.length < need) flakes.push(makeFlake(true));
+    if (flakes.length > need) flakes.length = need;
   }
 
   function flakeColor() {
@@ -1158,15 +1173,13 @@ function initSnow() {
     ctx.globalAlpha = 1;
   }
 
-  resize();
-  window.addEventListener('resize', () => { resize(); if (reduce) draw(); });
-
-  if (reduce) { draw(); return; }
-
-  let last = performance.now();
   function tick(now) {
-    const dt = Math.min(40, now - last) / 16.67;
+    rafId = 0;
+    if (paused || document.hidden) return;
+    if (now - lastDraw < FRAME_MS) { rafId = requestAnimationFrame(tick); return; }
+    const dt = last ? Math.min(50, now - last) / 16.67 : 1;
     last = now;
+    lastDraw = now;
     for (const f of flakes) {
       f.y += f.s * dt;
       f.phase += 0.01 * dt;
@@ -1175,9 +1188,36 @@ function initSnow() {
       if (f.x < -10) f.x = W + 10; else if (f.x > W + 10) f.x = -10;
     }
     draw();
-    requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(tick);
   }
-  requestAnimationFrame(tick);
+
+  function start() {
+    if (reduce || paused || document.hidden || rafId) return;
+    last = 0;
+    lastDraw = 0;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  resize();
+  window.addEventListener('resize', () => { resize(); if (paused || reduce) draw(); });
+
+  snowCtl = {
+    pause() {
+      if (paused) return;
+      paused = true;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      draw(); // оставляем статичный кадр, фон не мигает
+    },
+    resume() {
+      if (!paused) return;
+      paused = false;
+      start();
+    },
+    isPaused() { return paused; }
+  };
+
+  if (reduce) { draw(); return; }
+  start();
 }
 
 /* ---------------- Глобальные обработчики ---------------- */
@@ -1313,6 +1353,9 @@ function init() {
       const last2 = state.settings.lastUpdateCheck || 0;
       if (Date.now() - last2 > 60 * 60 * 1000) checkForUpdates(false);
       renderCalendar();
+      if (snowCtl && !document.querySelector('.sheet-backdrop.open')) snowCtl.resume();
+    } else if (snowCtl) {
+      snowCtl.pause();
     }
   });
 }

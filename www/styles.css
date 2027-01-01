@@ -27,7 +27,7 @@
   --ring-track: rgba(255, 255, 255, .10);
   --radius: 20px;
   --tap: 44px;
-  --dock: rgba(17, 11, 40, .86);
+  --dock: rgba(17, 11, 40, .94);
 }
 
 :root[data-theme="light"] {
@@ -52,7 +52,7 @@
   --work-ink: #ffffff;
   --shadow: 0 20px 44px rgba(50, 30, 110, .18);
   --ring-track: rgba(60, 30, 120, .10);
-  --dock: rgba(255, 255, 255, .88);
+  --dock: rgba(255, 255, 255, .97);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -140,8 +140,6 @@ input, textarea { user-select: text; }
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   font-size: 13px; font-weight: 700;
   cursor: pointer;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 .icon-btn:active { transform: scale(.95); }
 
@@ -162,7 +160,7 @@ input, textarea { user-select: text; }
   box-shadow: 0 0 0 4px rgba(168, 85, 247, .25);
   animation: pulse 1.6s infinite;
 }
-@keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(168, 85, 247, .04); } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
 /* ---------- Гирлянда ---------- */
 .garland {
@@ -190,7 +188,7 @@ input, textarea { user-select: text; }
 }
 @keyframes blink {
   0%, 100% { opacity: .95; }
-  50% { opacity: .3; box-shadow: 0 0 3px 0 var(--c); }
+  50% { opacity: .3; }
 }
 
 /* ---------- Баннер обновления ---------- */
@@ -261,8 +259,6 @@ input, textarea { user-select: text; }
   cursor: pointer;
   display: grid; place-items: center;
   flex: none;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 .nav-btn:active { background: var(--card-3); transform: scale(.94); }
 .month-title {
@@ -284,8 +280,6 @@ input, textarea { user-select: text; }
   border-radius: 26px;
   padding: 14px 14px 14px 12px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .09);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   position: relative;
   overflow: hidden;
 }
@@ -343,8 +337,6 @@ input, textarea { user-select: text; }
   padding: 13px 10px 10px;
   touch-action: pan-y;
   box-shadow: 0 16px 40px rgba(0, 0, 0, .26), inset 0 1px 0 rgba(255, 255, 255, .08);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
 }
 
 .weekdays { display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 7px; }
@@ -461,8 +453,6 @@ input, textarea { user-select: text; }
   border-radius: 28px;
   padding: 7px;
   box-shadow: 0 18px 44px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .09);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   pointer-events: auto;
 }
 
@@ -540,9 +530,7 @@ input, textarea { user-select: text; }
 /* ---------- Sheets ---------- */
 .sheet-backdrop {
   position: fixed; inset: 0;
-  background: rgba(4, 3, 12, .68);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: rgba(4, 3, 12, .8);
   display: flex; align-items: flex-end; justify-content: center;
   z-index: 50;
   opacity: 0; pointer-events: none;
@@ -718,7 +706,7 @@ textarea:focus { border-color: var(--accent); }
 .disabled-row { opacity: .35; pointer-events: none; }
 
 /* ---------- Settings ---------- */
-.settings-scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.settings-scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 6px; }
 .set-group { padding: 14px 0; border-top: 1px solid var(--line-soft); }
 .set-group:first-child { border-top: none; padding-top: 2px; }
 .set-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .9px; color: var(--muted); font-weight: 800; margin-bottom: 10px; }
@@ -888,8 +876,6 @@ textarea:focus { border-color: var(--accent); }
   max-width: 88vw;
   text-align: center;
   box-shadow: var(--shadow);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
 }
 :root[data-theme="light"] .toast { background: rgba(255, 255, 255, .97); color: #1a1233; border-color: rgba(124, 58, 237, .25); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
