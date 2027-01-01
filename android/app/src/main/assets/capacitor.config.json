@@ -1,0 +1,10 @@
+{
+	"appId": "ru.teiker.teikerjob",
+	"appName": "TeikerJOB",
+	"webDir": "www",
+	"backgroundColor": "#0e1116",
+	"android": {
+		"allowMixedContent": false,
+		"adjustMarginsForEdgeToEdge": "auto"
+	}
+}

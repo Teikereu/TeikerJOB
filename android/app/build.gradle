@@ -1,0 +1,94 @@
+apply plugin: 'com.android.application'
+
+// ---- Версия берётся из www/version.json (единый источник истины) ----
+def versionJsonFile = rootProject.file('../www/version.json')
+def appVersionName = "1.0.0"
+def appVersionCode = 10000
+try {
+    def vj = new groovy.json.JsonSlurper().parse(versionJsonFile)
+    appVersionName = vj.version.toString().trim()
+    def parts = appVersionName.split('\\.')
+    def maj = parts.length > 0 ? (parts[0] as int) : 1
+    def min = parts.length > 1 ? (parts[1] as int) : 0
+    def pat = parts.length > 2 ? (parts[2] as int) : 0
+    appVersionCode = maj * 10000 + min * 100 + pat
+} catch (Exception e) {
+    logger.warn("Не удалось прочитать www/version.json: " + e.message)
+}
+
+// ---- Параметры подписи: keystore.properties (локально) или переменные окружения (CI) ----
+def ksProps = new Properties()
+def ksPropsFile = rootProject.file('keystore.properties')
+if (ksPropsFile.exists()) {
+    ksPropsFile.withInputStream { ksProps.load(it) }
+}
+def ksPathRaw = ksProps.getProperty('storeFile') ?: System.getenv('KEYSTORE_PATH')
+def ksPath = ksPathRaw ? (ksPathRaw =~ /^([A-Za-z]:|\/)/ ? new File(ksPathRaw) : rootProject.file(ksPathRaw)) : null
+def ksPassword = ksProps.getProperty('storePassword') ?: System.getenv('KEYSTORE_PASSWORD')
+def ksAlias = ksProps.getProperty('keyAlias') ?: System.getenv('KEY_ALIAS')
+def ksKeyPassword = ksProps.getProperty('keyPassword') ?: System.getenv('KEY_PASSWORD') ?: ksPassword
+
+android {
+    namespace "ru.teiker.teikerjob"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "ru.teiker.teikerjob"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode appVersionCode
+        versionName appVersionName
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (ksPath != null && ksPath.exists()) {
+                storeFile ksPath
+                storePassword ksPassword
+                keyAlias ksAlias
+                keyPassword ksKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (ksPath != null && ksPath.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

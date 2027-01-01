@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1116">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>TeikerJOB — рабочий календарь</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">T</span>
+      <span class="brand-name">Teiker<em>JOB</em></span>
+    </div>
+    <div class="top-actions">
+      <button id="updateBtn" class="icon-btn update-btn hidden" title="Доступно обновление" aria-label="Доступно обновление">
+        <span class="update-dot"></span>Обновление
+      </button>
+      <button id="settingsBtn" class="icon-btn" title="Настройки" aria-label="Настройки">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.96 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.96a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6h.01A1.7 1.7 0 0 0 10 3.04V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 8.96v.01A1.7 1.7 0 0 0 20.96 10H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="month-nav">
+    <button id="prevMonth" class="nav-btn" aria-label="Предыдущий месяц">‹</button>
+    <button id="monthTitle" class="month-title" title="Выбрать месяц">—</button>
+    <button id="nextMonth" class="nav-btn" aria-label="Следующий месяц">›</button>
+  </section>
+
+  <section class="summary" id="summary">
+    <div class="stat-card">
+      <div class="stat-label">Отмечено</div>
+      <div class="stat-value"><span id="statMarked">0</span><span class="stat-sub">/ <span id="statPlanned">0</span></span></div>
+      <div class="stat-caption">рабочих дней</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Часы</div>
+      <div class="stat-value" id="statHours">0</div>
+      <div class="stat-caption">за месяц</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Заработок</div>
+      <div class="stat-value" id="statEarn">0 ₽</div>
+      <div class="stat-caption">по отметкам</div>
+    </div>
+  </section>
+
+  <div class="progress-wrap">
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText">—</div>
+  </div>
+
+  <section class="calendar">
+    <div class="weekdays" id="weekdays"></div>
+    <div class="days" id="days"></div>
+  </section>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="bottom-bar">
+    <button id="todayWorkBtn" class="btn-primary btn-today">
+      <span class="check-ico">✓</span><span id="todayWorkLabel">Сегодня — рабочий день</span>
+    </button>
+  </div>
+
+</div>
+
+<!-- ===== Лист дня ===== -->
+<div class="sheet-backdrop" id="dayBackdrop">
+  <div class="sheet" id="daySheet" role="dialog" aria-modal="true">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-kicker">День</div>
+        <h2 id="dayTitle">—</h2>
+      </div>
+      <button class="icon-btn sheet-close" data-close="daySheet" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="status-grid" id="statusGrid"></div>
+    <div class="hours-row" id="hoursRow">
+      <div class="hours-label">Часов в смене</div>
+      <div class="stepper">
+        <button class="step-btn" id="hoursMinus">−</button>
+        <input type="number" id="hoursInput" min="0" max="24" step="0.5" inputmode="decimal">
+        <button class="step-btn" id="hoursPlus">+</button>
+      </div>
+    </div>
+    <div class="hours-chips" id="hoursChips"></div>
+    <label class="note-label" for="dayNote">Заметка</label>
+    <textarea id="dayNote" rows="2" maxlength="300" placeholder="Например: смена в ночь, подмена, объект №3…"></textarea>
+    <div class="sheet-actions">
+      <button class="btn-ghost" id="dayClear">Снять отметку</button>
+      <button class="btn-primary" id="daySave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Настройки ===== -->
+<div class="sheet-backdrop" id="settingsBackdrop">
+  <div class="sheet" id="settingsSheet" role="dialog" aria-modal="true">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-kicker">TeikerJOB</div>
+        <h2>Настройки</h2>
+      </div>
+      <button class="icon-btn sheet-close" data-close="settingsSheet" aria-label="Закрыть">✕</button>
+    </div>
+
+    <div class="settings-scroll">
+      <div class="set-group">
+        <div class="set-title">Внешний вид</div>
+        <div class="set-row">
+          <span>Тема</span>
+          <div class="segmented" id="themeSeg">
+            <button data-theme="dark">Тёмная</button>
+            <button data-theme="light">Светлая</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">Рабочий график</div>
+        <div class="set-row col">
+          <span>Рабочие дни недели</span>
+          <div class="daychips" id="workWeekChips"></div>
+        </div>
+        <div class="set-row">
+          <span>Первый день недели</span>
+          <div class="segmented" id="firstDaySeg">
+            <button data-fd="1">Пн</button>
+            <button data-fd="0">Вс</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">Оплата и смены</div>
+        <div class="set-row">
+          <span>Ставка за смену</span>
+          <div class="num-wrap"><input type="number" id="setRate" min="0" step="50" inputmode="decimal"><span class="unit" id="unitAfterRate">₽</span></div>
+        </div>
+        <div class="set-row">
+          <span>Часов в смене по норме</span>
+          <div class="num-wrap"><input type="number" id="setHours" min="1" max="24" step="0.5" inputmode="decimal"><span class="unit">ч</span></div>
+        </div>
+        <div class="set-row">
+          <span>Переработка, коэффициент</span>
+          <div class="num-wrap"><input type="number" id="setOvertime" min="1" step="0.1" inputmode="decimal"><span class="unit">×</span></div>
+        </div>
+        <div class="set-row">
+          <span>Валюта</span>
+          <div class="num-wrap"><input type="text" id="setCurrency" maxlength="4" style="width:56px;text-align:center"></div>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">Данные</div>
+        <div class="set-buttons">
+          <button class="btn-secondary" id="openExportBtn">Экспорт / импорт</button>
+          <button class="btn-secondary danger" id="clearAllBtn">Стереть все отметки</button>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">Обновления</div>
+        <div class="update-card">
+          <div class="update-row">
+            <div>
+              <div class="update-name">TeikerJOB</div>
+              <div class="update-ver">Версия <span id="currentVersion">—</span> · <span id="updateStatus">проверка…</span></div>
+            </div>
+            <button class="btn-secondary small" id="checkUpdateBtn">Проверить</button>
+          </div>
+          <div class="update-note" id="updateNote"></div>
+        </div>
+        <a class="link" href="https://github.com/Teikereu/TeikerJOB/releases" target="_blank" rel="noopener">Релизы на GitHub ↗</a>
+      </div>
+
+      <div class="set-group">
+        <div class="set-title">О приложении</div>
+        <p class="about-text">TeikerJOB — простой рабочий календарь: отмечайте отработанные смены, часы, переработки и заметки. Данные хранятся только на устройстве. Автообновления — через <a class="link-inline" href="https://github.com/Teikereu/TeikerJOB" target="_blank" rel="noopener">GitHub</a>.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Экспорт / импорт ===== -->
+<div class="sheet-backdrop" id="dataBackdrop">
+  <div class="sheet" id="dataSheet" role="dialog" aria-modal="true">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-kicker">Данные</div>
+        <h2>Экспорт и импорт</h2>
+      </div>
+      <button class="icon-btn sheet-close" data-close="dataSheet" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="sheet-buttons">
+      <button class="btn-secondary" id="exportJsonBtn">Показать JSON</button>
+      <button class="btn-secondary" id="exportCsvBtn">Показать CSV</button>
+      <button class="btn-secondary" id="copyDataBtn">Копировать</button>
+      <button class="btn-primary" id="importDataBtn">Импортировать</button>
+    </div>
+    <textarea id="dataArea" rows="9" placeholder="Вставьте сюда JSON экспорта или CSV и нажмите «Импортировать». Для экспорта нажмите «Показать JSON» или «Показать CSV»."></textarea>
+    <p class="hint">JSON — полный бэкап (настройки + отметки). CSV — таблица «Дата;Статус;Часы;Заметка»; её можно вставить обратно в это же поле для импорта.</p>
+  </div>
+</div>
+
+<!-- ===== Обновление ===== -->
+<div class="sheet-backdrop" id="updateBackdrop">
+  <div class="sheet" id="updateSheet" role="dialog" aria-modal="true">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-kicker">Обновление</div>
+        <h2 id="updateTitle">Доступна новая версия</h2>
+      </div>
+      <button class="icon-btn sheet-close" data-close="updateSheet" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="update-body">
+      <div class="update-versions"><span id="updateFrom">—</span> → <span id="updateTo">—</span></div>
+      <div class="update-notes" id="updateNotes"></div>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn-ghost" data-close="updateSheet">Позже</button>
+      <a class="btn-primary" id="updateDownload" href="#" target="_blank" rel="noopener">Скачать APK</a>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

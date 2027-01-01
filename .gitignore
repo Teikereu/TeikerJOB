@@ -1,0 +1,15 @@
+node_modules/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/teikerjob-release.jks
+android/app/teikerjob.jks
+*.jks
+*.keystore
+*.log
+.DS_Store
+Thumbs.db
+dist/
+android/keystore.properties
