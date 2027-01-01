@@ -1,85 +1,77 @@
-# Generates TeikerJOB app icons with System.Drawing
+# Generates TeikerJOB icons (PWA + Android mipmaps) from the source image.
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-icons.ps1
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
-$iconsDir = Join-Path $root "www\icons"
-New-Item -ItemType Directory -Force -Path $iconsDir | Out-Null
+$srcPath = Join-Path $root "scripts\icon-source.jpg"
+if (-not (Test-Path $srcPath)) { $srcPath = Join-Path (Split-Path -Parent $root) "teikerjob-icon-v2.jpg" }
+$srcImg = [System.Drawing.Image]::FromFile($srcPath)
 
-function New-Icon([int]$size, [string]$path, [bool]$maskable = $false) {
-    $bmp = New-Object System.Drawing.Bitmap($size, $size)
+function New-IconPng([System.Drawing.Image]$source, [int]$size, [string]$path, [string]$mask = "rounded") {
+    $bmp = [System.Drawing.Bitmap]::new($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $rect = New-Object System.Drawing.Rectangle(0, 0, $size, $size)
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.Clear([System.Drawing.Color]::Transparent)
 
-    # background gradient
-    $c1 = [System.Drawing.Color]::FromArgb(255, 255, 176, 32)
-    $c2 = [System.Drawing.Color]::FromArgb(255, 255, 122, 0)
-    $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $c1, $c2, 45.0)
-    $g.FillRectangle($brush, $rect)
-
-    if (-not $maskable) {
-        # rounded corners: dark corners outside radius
-        $dark = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 14, 17, 22))
-        $r = [int]($size * 0.22)
-        $path2 = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $path2.AddArc(0, 0, $r * 2, $r * 2, 180, 90)
-        $path2.AddArc($size - $r * 2 - 1, 0, $r * 2, $r * 2, 270, 90)
-        $path2.AddArc($size - $r * 2 - 1, $size - $r * 2 - 1, $r * 2, $r * 2, 0, 90)
-        $path2.AddArc(0, $size - $r * 2 - 1, $r * 2, $r * 2, 90, 90)
-        $path2.CloseFigure()
-        $region = New-Object System.Drawing.Region($path2)
-        $g.SetClip($region, [System.Drawing.Drawing2D.CombineMode]::Exclude)
-        $g.FillRectangle($dark, $rect)
+    if ($mask -ne "none") {
+        $r = if ($mask -eq "circle") { $size / 2.0 } else { $size * 0.22 }
+        $clip = [System.Drawing.Drawing2D.GraphicsPath]::new()
+        if ($mask -eq "circle") {
+            $clip.AddEllipse(0, 0, $size - 1, $size - 1)
+        } else {
+            $d = [single]($r * 2)
+            $clip.AddArc(0, 0, $d, $d, 180, 90)
+            $clip.AddArc($size - $d - 1, 0, $d, $d, 270, 90)
+            $clip.AddArc($size - $d - 1, $size - $d - 1, $d, $d, 0, 90)
+            $clip.AddArc(0, $size - $d - 1, $d, $d, 90, 90)
+            $clip.CloseFigure()
+        }
+        $g.SetClip($clip)
+        $g.DrawImage($source, 0, 0, $size, $size)
         $g.ResetClip()
+    } else {
+        $g.DrawImage($source, 0, 0, $size, $size)
     }
 
-    # subtle dark inner circle for contrast
-    $pad = if ($maskable) { [int]($size * 0.20) } else { [int]($size * 0.14) }
-    $innerSize = $size - 2 * $pad
-    $inner = [System.Drawing.Rectangle]::new($pad, $pad, $innerSize, $innerSize)
-    $darkBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(38, 20, 14, 0))
-    $g.FillEllipse($darkBrush, $inner)
-
-    # letter "T" + dot accent
-    $fontSize = if ($maskable) { $size * 0.42 } else { $size * 0.50 }
-    $font = New-Object System.Drawing.Font("Segoe UI", [single]$fontSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-    $sf = New-Object System.Drawing.StringFormat
-    $sf.Alignment = [System.Drawing.StringAlignment]::Center
-    $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-    $textRect = New-Object System.Drawing.RectangleF(0, [single](-$size * 0.02), [single]$size, [single]$size)
-    $ink = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 28, 19, 0))
-    $g.DrawString("T", $font, $ink, $textRect, $sf)
-
-    # small "job" dot (green check circle) at bottom-right of the letter
-    $dotR = [int]($size * 0.085)
-    $dotX = [int]($size * 0.68)
-    $dotY = [int]($size * 0.64)
-    $work = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 52, 211, 153))
-    $g.FillEllipse($work, $dotX - $dotR, $dotY - $dotR, $dotR * 2, $dotR * 2)
-    $ring = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 28, 19, 0), [single]([Math]::Max(1, $size * 0.012)))
-    $g.DrawEllipse($ring, $dotX - $dotR, $dotY - $dotR, $dotR * 2, $dotR * 2)
-
+    $g.Dispose()
     $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose()
+    $bmp.Dispose()
 }
 
-New-Icon 192 (Join-Path $iconsDir "icon-192.png")
-New-Icon 512 (Join-Path $iconsDir "icon-512.png")
-New-Icon 512 (Join-Path $iconsDir "icon-maskable-512.png") $true
+# --- PWA icons ---
+$iconsDir = Join-Path $root "www\icons"
+New-Item -ItemType Directory -Force -Path $iconsDir | Out-Null
+New-IconPng $srcImg 192 (Join-Path $iconsDir "icon-192.png") "rounded"
+New-IconPng $srcImg 512 (Join-Path $iconsDir "icon-512.png") "rounded"
+New-IconPng $srcImg 512 (Join-Path $iconsDir "icon-maskable-512.png") "none"
+Write-Output "PWA icons done"
 
-# Android mipmap icons (added later by cap add android)
+# --- Android mipmaps ---
 $res = Join-Path $root "android\app\src\main\res"
 if (Test-Path $res) {
-    $map = @{ "mipmap-mdpi" = 48; "mipmap-hdpi" = 72; "mipmap-xhdpi" = 96; "mipmap-xxhdpi" = 144; "mipmap-xxxhdpi" = 192 }
-    foreach ($k in $map.Keys) {
+    $legacy = @{ "mipmap-mdpi" = 48; "mipmap-hdpi" = 72; "mipmap-xhdpi" = 96; "mipmap-xxhdpi" = 144; "mipmap-xxxhdpi" = 192 }
+    foreach ($k in $legacy.Keys) {
         $dir = Join-Path $res $k
-        if (Test-Path $dir) {
-            New-Icon $map[$k] (Join-Path $dir "ic_launcher.png")
-            New-Icon $map[$k] (Join-Path $dir "ic_launcher_round.png")
-            New-Icon $map[$k] (Join-Path $dir "ic_launcher_foreground.png")
-        }
+        if (-not (Test-Path $dir)) { continue }
+        New-IconPng $srcImg $legacy[$k] (Join-Path $dir "ic_launcher.png") "rounded"
+        New-IconPng $srcImg $legacy[$k] (Join-Path $dir "ic_launcher_round.png") "circle"
     }
-    Write-Output "mipmap icons updated"
+    # Adaptive foreground: 108dp canvas, full-bleed source (dark margins = safe zone)
+    $fg = @{ "mipmap-mdpi" = 108; "mipmap-hdpi" = 162; "mipmap-xhdpi" = 216; "mipmap-xxhdpi" = 324; "mipmap-xxxhdpi" = 432 }
+    foreach ($k in $fg.Keys) {
+        $dir = Join-Path $res $k
+        if (-not (Test-Path $dir)) { continue }
+        New-IconPng $srcImg $fg[$k] (Join-Path $dir "ic_launcher_foreground.png") "none"
+    }
+    # Background layer colour matching the source image dark background
+    $bgXml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#11151C</color>
+</resources>
+"@
+    Set-Content -Path (Join-Path $res "values\ic_launcher_background.xml") -Value $bgXml -Encoding UTF8
+    Write-Output "Android mipmaps done"
 }
-Write-Output "icons done"
+$srcImg.Dispose()

@@ -1,5 +1,5 @@
 /* TeikerJOB service worker: офлайн-кэш + автообновление веб-версии */
-const CACHE = 'teikerjob-1.0.0';
+const CACHE = 'teikerjob-1.1.0';
 const ASSETS = [
   './',
   './index.html',

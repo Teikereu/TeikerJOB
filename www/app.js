@@ -1,22 +1,25 @@
 /* TeikerJOB — рабочий календарь. Чистый JS, без сборки. */
 'use strict';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const REPO = 'Teikereu/TeikerJOB';
 const LS_KEY = 'teikerjob_v1';
 
 /* ---------------- Статусы ---------------- */
 const STATUSES = {
-  work:     { label: 'Рабочий',  icon: '✓', color: 'var(--work)' },
-  dayoff:   { label: 'Отгул',    icon: '−', color: 'var(--dayoff)' },
-  vacation: { label: 'Отпуск',   icon: '☀', color: 'var(--vacation)' },
-  sick:     { label: 'Больничный', icon: '+', color: 'var(--sick)' },
+  work:     { label: 'Рабочий',     icon: '✓', color: 'var(--work)' },
+  dayoff:   { label: 'Отгул',       icon: '−', color: 'var(--dayoff)' },
+  vacation: { label: 'Отпуск',      icon: '☀', color: 'var(--vacation)' },
+  sick:     { label: 'Больничный',  icon: '+', color: 'var(--sick)' },
   trip:     { label: 'Командировка', icon: '✈', color: 'var(--trip)' },
   '':       { label: 'Без отметки', icon: '·', color: 'var(--muted)' }
 };
 
+const HOUR_PRESETS = [4, 8, 12, 16, 24];
+
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const MONTHS_SHORT = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
 const WD_SHORT = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
 const WD_FULL = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
 
@@ -30,6 +33,7 @@ function defaultSettings() {
     hoursPerDay: 8,
     overtimeRate: 1.5,
     currency: '₽',
+    schedule: { mode: 'week', work: 1, rest: 3, anchor: todayKey() },
     dismissedVersion: null,
     lastUpdateCheck: null
   };
@@ -50,6 +54,9 @@ function loadState() {
       if (parsed.days && typeof parsed.days === 'object') st.days = parsed.days;
     }
     if (!Array.isArray(st.settings.workWeek)) st.settings.workWeek = [1,2,3,4,5];
+    if (!st.settings.schedule || typeof st.settings.schedule !== 'object') st.settings.schedule = { mode: 'week', work: 1, rest: 3, anchor: todayKey() };
+    if (st.settings.schedule.mode !== 'cycle' && st.settings.schedule.mode !== 'week') st.settings.schedule.mode = 'week';
+    if (!st.settings.schedule.anchor) st.settings.schedule.anchor = todayKey();
     return st;
   } catch (e) {
     return defaultState();
@@ -77,9 +84,9 @@ function saveSoon() {
 }
 
 /* ---------------- Утилиты ---------------- */
-const pad2 = n => String(n).padStart(2, '0');
-const keyOf = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
-const todayKey = () => { const t = new Date(); return keyOf(t.getFullYear(), t.getMonth(), t.getDate()); };
+function pad2(n) { return String(n).padStart(2, '0'); }
+function keyOf(y, m, d) { return `${y}-${pad2(m + 1)}-${pad2(d)}`; }
+function todayKey() { const t = new Date(); return keyOf(t.getFullYear(), t.getMonth(), t.getDate()); }
 
 function parseKey(key) {
   const [y, m, d] = key.split('-').map(Number);
@@ -103,8 +110,27 @@ function dayPay(rec) {
   return rate + extra * (rate / norm) * (Number(s.overtimeRate) || 1.5);
 }
 
+/* График: дни недели или цикл смен (например 1/3 — сутки через трое) */
 function isWorkdayBySchedule(date) {
+  const sc = state.settings.schedule || { mode: 'week' };
+  if (sc.mode === 'cycle') {
+    const w = Math.max(1, Math.round(Number(sc.work) || 1));
+    const r = Math.max(0, Math.round(Number(sc.rest) || 0));
+    const period = w + r;
+    const anchor = parseKey(sc.anchor || todayKey());
+    const a = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const diff = Math.round((d - a) / 86400000);
+    const idx = ((diff % period) + period) % period;
+    return idx < w;
+  }
   return (state.settings.workWeek || []).includes(date.getDay());
+}
+
+function cycleText(work, rest) {
+  const w = Number(work) || 1, r = Number(rest) || 0;
+  const map = { '1/1': 'сутки через сутки', '1/2': 'сутки через двое', '1/3': 'сутки через трое', '1/4': 'сутки через четверо', '2/2': 'двое через двое', '3/3': 'трое через трое', '4/4': 'четверо через четверо' };
+  return map[`${w}/${r}`] || `${w} через ${r}`;
 }
 
 function toast(msg) {
@@ -118,11 +144,12 @@ function toast(msg) {
 /* ---------------- Календарь ---------------- */
 function renderWeekdays() {
   const first = Number(state.settings.firstDay) === 0 ? 0 : 1;
+  const mode = (state.settings.schedule || {}).mode || 'week';
   const grid = document.getElementById('weekdays');
   let html = '';
   for (let i = 0; i < 7; i++) {
     const wd = (first + i) % 7;
-    const weekend = !state.settings.workWeek.includes(wd);
+    const weekend = mode === 'week' ? !state.settings.workWeek.includes(wd) : (wd === 0 || wd === 6);
     html += `<div class="weekday${weekend ? ' weekend' : ''}">${WD_SHORT[wd]}</div>`;
   }
   grid.innerHTML = html;
@@ -130,8 +157,10 @@ function renderWeekdays() {
 
 function renderCalendar() {
   const { y, m } = view;
-  document.getElementById('monthTitle').textContent = `${MONTHS[m]} ${y}`;
+  document.getElementById('monthName').textContent = MONTHS[m];
+  document.getElementById('monthYear').textContent = String(y);
   renderWeekdays();
+  renderTodaySubtitle();
 
   const first = Number(state.settings.firstDay) === 0 ? 0 : 1;
   const firstDate = new Date(y, m, 1);
@@ -147,20 +176,19 @@ function renderCalendar() {
     const rec = state.days[key];
     const out = date.getMonth() !== m;
     const isToday = key === tKey;
-    const weekend = !isWorkdayBySchedule(date);
+    const rest = !isWorkdayBySchedule(date);
     const cls = ['day'];
     if (out) cls.push('day-out');
     if (isToday) cls.push('day-today');
-    if (weekend) cls.push('day-weekend');
+    if (rest) cls.push('day-weekend');
     if (rec && rec.status) cls.push('status-' + rec.status);
-    const statusIcon = rec && rec.status ? STATUSES[rec.status]?.icon || '' : '';
     const hoursLabel = rec && rec.status === 'work' && rec.hours != null && Number(rec.hours) !== Number(state.settings.hoursPerDay)
       ? `${Number(rec.hours)}ч` : '';
     html += `<button class="${cls.join(' ')}" data-key="${key}" aria-label="${MONTHS_GEN[date.getMonth()]} ${date.getDate()}">
       <span class="day-num">${date.getDate()}</span>
       ${rec && rec.note ? '<span class="day-note-dot"></span>' : ''}
       ${hoursLabel ? `<span class="day-hours">${hoursLabel}</span>` : ''}
-      ${statusIcon ? `<span class="day-mark" aria-hidden="true"></span>` : ''}
+      ${rec && rec.status ? '<span class="day-mark" aria-hidden="true"></span>' : ''}
     </button>`;
   }
   const daysEl = document.getElementById('days');
@@ -180,6 +208,13 @@ function renderCalendar() {
 
   renderSummary();
   renderLegend();
+  renderScheduleUI();
+}
+
+function renderTodaySubtitle() {
+  const t = new Date();
+  const el = document.getElementById('todaySubtitle');
+  if (el) el.textContent = `${WD_FULL[t.getDay()]}, ${t.getDate()} ${MONTHS_GEN[t.getMonth()]}`;
 }
 
 function monthStats(y, m) {
@@ -209,10 +244,17 @@ function renderSummary() {
   document.getElementById('statPlanned').textContent = s.planned;
   document.getElementById('statHours').textContent = Number(s.hours.toFixed(1)).toLocaleString('ru-RU');
   document.getElementById('statEarn').textContent = money(s.earn);
+
   const pct = s.planned ? Math.min(100, Math.round((s.marked / s.planned) * 100)) : 0;
-  document.getElementById('progressFill').style.width = pct + '%';
-  document.getElementById('progressText').textContent =
-    s.planned ? `Выполнено ${pct}% плана месяца · отмечено ${s.marked} из ${s.planned} рабочих дней по графику` : 'В этом месяце нет рабочих дней по графику';
+  document.getElementById('ringPct').textContent = pct + '%';
+  const ring = document.getElementById('ringFill');
+  const C = 2 * Math.PI * 42;
+  ring.style.strokeDasharray = C.toFixed(2);
+  ring.style.strokeDashoffset = (C * (1 - pct / 100)).toFixed(2);
+
+  document.getElementById('progressText').textContent = s.planned
+    ? `План месяца: ${s.marked} из ${s.planned} смен · выполнено ${pct}%`
+    : 'В этом месяце нет рабочих дней по графику';
   updateTodayBtn();
 }
 
@@ -271,7 +313,7 @@ function openDay(key) {
   });
 
   document.getElementById('hoursInput').value = draft.hours;
-  document.getElementById('hoursChips').innerHTML = [4, 6, 8, 10, 12, 16].map(h =>
+  document.getElementById('hoursChips').innerHTML = HOUR_PRESETS.map(h =>
     `<button data-h="${h}">${h} ч</button>`
   ).join('');
   document.getElementById('hoursChips').querySelectorAll('button').forEach(b => {
@@ -308,11 +350,8 @@ function saveDay() {
   const hours = clampHours(document.getElementById('hoursInput').value);
 
   if (!draft.status) {
-    if (note) {
-      state.days[editingKey] = { status: '', hours: null, note };
-    } else {
-      delete state.days[editingKey];
-    }
+    if (note) state.days[editingKey] = { status: '', hours: null, note };
+    else delete state.days[editingKey];
   } else {
     const rec = { status: draft.status };
     if (draft.status === 'work') rec.hours = hours;
@@ -338,11 +377,15 @@ function clearDay() {
 
 /* ---------------- Листы ---------------- */
 function openSheet(id) {
-  document.getElementById(id).classList.add('open');
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
 function closeSheet(id) {
-  document.getElementById(id).classList.remove('open');
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('open');
   if (!document.querySelector('.sheet-backdrop.open')) document.body.style.overflow = '';
 }
 
@@ -350,10 +393,12 @@ function closeSheet(id) {
 function syncSettingsUI() {
   const s = state.settings;
   document.documentElement.setAttribute('data-theme', s.theme);
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', s.theme === 'dark' ? '#0e1116' : '#f3f5f8');
+  const tc = document.querySelector('meta[name="theme-color"]');
+  if (tc) tc.setAttribute('content', s.theme === 'dark' ? '#0b0e13' : '#f2f4f8');
 
   document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('active', b.dataset.theme === s.theme));
   document.querySelectorAll('#firstDaySeg button').forEach(b => b.classList.toggle('active', Number(b.dataset.fd) === Number(s.firstDay)));
+  document.querySelectorAll('#scheduleModeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === s.schedule.mode));
 
   const order = [1, 2, 3, 4, 5, 6, 0];
   document.getElementById('workWeekChips').innerHTML = order.map(wd =>
@@ -378,6 +423,62 @@ function syncSettingsUI() {
   document.getElementById('setCurrency').value = s.currency;
   document.getElementById('unitAfterRate').textContent = s.currency || '₽';
   document.getElementById('currentVersion').textContent = APP_VERSION;
+  renderScheduleUI();
+}
+
+function renderScheduleUI() {
+  const s = state.settings;
+  const sc = s.schedule;
+  document.getElementById('weekBlock').style.display = sc.mode === 'week' ? '' : 'none';
+  const cb = document.getElementById('cycleBlock');
+  cb.classList.toggle('show', sc.mode === 'cycle');
+  if (sc.mode === 'cycle') {
+    document.getElementById('cycWork').value = sc.work;
+    document.getElementById('cycRest').value = sc.rest;
+    document.getElementById('cycAnchor').value = sc.anchor || todayKey();
+    document.getElementById('cycleHint').textContent = `График ${sc.work}/${sc.rest} — ${cycleText(sc.work, sc.rest)} · смена ${s.hoursPerDay} ч`;
+  }
+  document.querySelectorAll('#schedulePresets button').forEach(b => {
+    const p = b.dataset.preset;
+    let active = false;
+    if (p === '5/2') active = sc.mode === 'week' && [1,2,3,4,5].every(d => s.workWeek.includes(d)) && s.workWeek.length === 5 && Number(s.hoursPerDay) === 8;
+    else {
+      const [w, r] = p.split('/').map(Number);
+      active = sc.mode === 'cycle' && Number(sc.work) === w && Number(sc.rest) === r && Number(s.hoursPerDay) === (w === 1 ? 24 : 12);
+    }
+    b.classList.toggle('active', active);
+  });
+}
+
+function applyPreset(preset) {
+  const s = state.settings;
+  if (preset === '5/2') {
+    s.workWeek = [1,2,3,4,5]; s.schedule.mode = 'week'; s.hoursPerDay = 8;
+  } else {
+    const [w, r] = preset.split('/').map(Number);
+    s.schedule = { mode: 'cycle', work: w, rest: r, anchor: todayKey() };
+    s.hoursPerDay = w === 1 ? 24 : 12;
+  }
+  save(); syncSettingsUI(); renderCalendar();
+  toast(s.schedule.mode === 'cycle' ? `График ${preset} — ${cycleText(s.schedule.work, s.schedule.rest)}, смена ${s.hoursPerDay} ч` : 'График 5/2 · 8 ч');
+}
+
+function fillMonthBySchedule() {
+  const { y, m } = view;
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const norm = Number(state.settings.hoursPerDay) || 8;
+  let added = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = new Date(y, m, d);
+    if (!isWorkdayBySchedule(date)) continue;
+    const key = keyOf(y, m, d);
+    const rec = state.days[key];
+    if (rec && rec.status) continue;
+    state.days[key] = Object.assign({}, rec || {}, { status: 'work', hours: norm });
+    added++;
+  }
+  save(); renderCalendar();
+  toast(added ? `Отмечено по графику: ${added} дн. · смена ${norm} ч` : 'Все дни по графику уже отмечены');
 }
 
 function bindSettings() {
@@ -387,17 +488,41 @@ function bindSettings() {
   document.querySelectorAll('#firstDaySeg button').forEach(b => b.addEventListener('click', () => {
     state.settings.firstDay = Number(b.dataset.fd); save(); syncSettingsUI(); renderCalendar();
   }));
+  document.querySelectorAll('#scheduleModeSeg button').forEach(b => b.addEventListener('click', () => {
+    state.settings.schedule.mode = b.dataset.mode;
+    save(); syncSettingsUI(); renderCalendar();
+  }));
 
-  const onNum = (id, prop, min, max, transform) => {
+  const cyc = (id, prop) => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => {
+      let v = parseInt(el.value, 10);
+      if (!isFinite(v)) return;
+      v = Math.max(prop === 'work' ? 1 : 0, Math.min(14, v));
+      state.settings.schedule[prop] = v;
+      save(); renderScheduleUI(); renderCalendar();
+    });
+    el.addEventListener('blur', () => { el.value = state.settings.schedule[prop]; });
+  };
+  cyc('cycWork', 'work');
+  cyc('cycRest', 'rest');
+  const anchor = document.getElementById('cycAnchor');
+  anchor.addEventListener('change', () => {
+    if (anchor.value) { state.settings.schedule.anchor = anchor.value; save(); renderCalendar(); }
+  });
+
+  document.querySelectorAll('#schedulePresets button').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+  document.getElementById('fillScheduleBtn').addEventListener('click', fillMonthBySchedule);
+
+  const onNum = (id, prop, min, max) => {
     const el = document.getElementById(id);
     el.addEventListener('input', () => {
       let v = parseFloat(el.value.replace(',', '.'));
       if (!isFinite(v)) return;
       if (min != null) v = Math.max(min, v);
       if (max != null) v = Math.min(max, v);
-      state.settings[prop] = transform ? transform(v) : v;
-      save(); renderSummary();
-      if (prop === 'currency') document.getElementById('unitAfterRate').textContent = state.settings.currency || '₽';
+      state.settings[prop] = v;
+      save(); renderSummary(); renderScheduleUI();
     });
     el.addEventListener('blur', () => { el.value = state.settings[prop]; });
   };
@@ -416,6 +541,119 @@ function bindSettings() {
     if (!confirm('Стереть ВСЕ отметки за все дни? Настройки сохранятся.')) return;
     state.days = {}; save(); renderCalendar(); toast('Все отметки стёрты');
   });
+}
+
+/* ---------------- Статистика ---------------- */
+function allTimeStats() {
+  let shifts = 0, hours = 0, earn = 0, overtimeHours = 0, notes = 0;
+  const norm = Number(state.settings.hoursPerDay) || 8;
+  const perStatus = {};
+  for (const k of Object.keys(state.days)) {
+    const r = state.days[k];
+    if (!r) continue;
+    if (r.note) notes++;
+    if (r.status) perStatus[r.status] = (perStatus[r.status] || 0) + 1;
+    if (r.status === 'work') {
+      shifts++;
+      const h = r.hours != null ? Number(r.hours) : norm;
+      hours += h;
+      earn += dayPay(r);
+      if (h > norm) overtimeHours += (h - norm);
+    }
+  }
+  return { shifts, hours, earn, overtimeHours, notes, perStatus };
+}
+
+function lastSixMonths() {
+  const now = new Date();
+  const arr = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const st = monthStats(d.getFullYear(), d.getMonth());
+    arr.push({ y: d.getFullYear(), m: d.getMonth(), shifts: st.marked, hours: st.hours, earn: st.earn });
+  }
+  return arr;
+}
+
+function renderStats() {
+  const a = allTimeStats();
+  const ms = monthStats(view.y, view.m);
+  const months = lastSixMonths();
+  const maxShifts = Math.max(1, ...months.map(x => x.shifts));
+  const monthLabel = `${MONTHS[view.m]} ${view.y}`;
+
+  let html = '';
+  html += `<div class="stats-grid">
+    <div class="stat-tile"><div class="st-label">Смен всего</div><div class="st-value">${a.shifts}</div><div class="st-sub">${a.notes} заметок</div></div>
+    <div class="stat-tile"><div class="st-label">Часов всего</div><div class="st-value">${Number(a.hours.toFixed(1)).toLocaleString('ru-RU')}</div><div class="st-sub">переработка ${Number(a.overtimeHours.toFixed(1)).toLocaleString('ru-RU')} ч</div></div>
+    <div class="stat-tile"><div class="st-label">Заработок всего</div><div class="st-value">${money(a.earn)}</div><div class="st-sub">по ставке ${money(state.settings.rate)}</div></div>
+    <div class="stat-tile"><div class="st-label">${monthLabel}</div><div class="st-value">${ms.marked} / ${ms.planned}</div><div class="st-sub">${money(ms.earn)} · ${Number(ms.hours.toFixed(1)).toLocaleString('ru-RU')} ч</div></div>
+  </div>`;
+
+  html += `<div class="stats-section-title">Смены за 6 месяцев</div><div class="chart">`;
+  for (const mm of months) {
+    const pct = Math.round((mm.shifts / maxShifts) * 100);
+    const isCur = mm.y === nowYear() && mm.m === nowMonth();
+    html += `<div class="chart-col">
+      <div class="chart-val">${mm.shifts || ''}</div>
+      <div class="chart-bar-wrap"><div class="chart-bar${mm.shifts ? '' : ' dim'}" style="height:${Math.max(pct, mm.shifts ? 6 : 4)}%"></div></div>
+      <div class="chart-lbl">${MONTHS_SHORT[mm.m]}${isCur ? ' •' : ''}</div>
+    </div>`;
+  }
+  html += `</div>`;
+
+  const statusIds = ['work', 'dayoff', 'vacation', 'sick', 'trip'];
+  const allCounts = Object.assign({}, a.perStatus);
+  const rows = statusIds.map(id => {
+    const cnt = allCounts[id] || 0;
+    if (!cnt) return '';
+    return `<div class="break-row"><span class="break-dot" style="background:${STATUSES[id].color}"></span>${STATUSES[id].label}<b>${cnt}</b></div>`;
+  }).join('');
+  if (rows) html += `<div class="stats-section-title">По статусам за всё время</div><div class="status-breakdown">${rows}</div>`;
+
+  document.getElementById('statsBody').innerHTML = html;
+}
+
+function nowYear() { return new Date().getFullYear(); }
+function nowMonth() { return new Date().getMonth(); }
+
+function monthReportText() {
+  const s = monthStats(view.y, view.m);
+  const pct = s.planned ? Math.round((s.marked / s.planned) * 100) : 0;
+  return `TeikerJOB · ${MONTHS[view.m]} ${view.y}\nСмен: ${s.marked} · Часов: ${Number(s.hours.toFixed(1)).toLocaleString('ru-RU')} · Заработок: ${money(s.earn)}\nПо графику: ${s.planned} дн. · Выполнено: ${pct}%`;
+}
+
+async function copyAny(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      toast('Скопировано в буфер');
+      return true;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    toast(ok ? 'Скопировано в буфер' : 'Не удалось скопировать');
+    return ok;
+  } catch (e) {
+    toast('Не удалось скопировать');
+    return false;
+  }
+}
+
+function bindStats() {
+  document.getElementById('statsBtn').addEventListener('click', () => {
+    renderStats();
+    openSheet('statsBackdrop');
+  });
+  document.getElementById('copyReportBtn').addEventListener('click', () => { copyAny(monthReportText()); });
 }
 
 /* ---------------- Экспорт / импорт ---------------- */
@@ -468,17 +706,18 @@ function importData(text) {
       const st = defaultState();
       if (src.settings && typeof src.settings === 'object') Object.assign(st.settings, src.settings);
       if (!Array.isArray(st.settings.workWeek)) st.settings.workWeek = [1,2,3,4,5];
+      if (!st.settings.schedule || typeof st.settings.schedule !== 'object') st.settings.schedule = { mode: 'week', work: 1, rest: 3, anchor: todayKey() };
+      if (!st.settings.schedule.anchor) st.settings.schedule.anchor = todayKey();
       st.days = src.days || {};
       state = st;
       save(); syncSettingsUI(); renderCalendar(); closeSheet('dataBackdrop');
       toast('JSON импортирован');
       return;
     }
-    // CSV
     const rows = parseCsv(trimmed);
     if (!rows.length) { toast('CSV пустой'); return; }
     const header = rows[0].map(c => c.trim().toLowerCase());
-    const hasHeader = header[0] === 'дата' || header[0] === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(header[0]) === false;
+    const hasHeader = header[0] === 'дата' || header[0] === 'date' || !/^\d{4}-\d{2}-\d{2}$/.test(header[0]);
     const start = hasHeader ? 1 : 0;
     const valid = new Set(Object.keys(STATUSES));
     const days = {};
@@ -505,24 +744,6 @@ function importData(text) {
   }
 }
 
-async function copyText(text) {
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      toast('Скопировано в буфер');
-      return;
-    }
-  } catch (e) {}
-  try {
-    const ta = document.getElementById('dataArea');
-    ta.focus(); ta.select();
-    const ok = document.execCommand('copy');
-    toast(ok ? 'Скопировано в буфер' : 'Не удалось скопировать — выделите текст вручную');
-  } catch (e) {
-    toast('Не удалось скопировать — выделите текст вручную');
-  }
-}
-
 function bindDataSheet() {
   document.getElementById('openExportBtn').addEventListener('click', () => {
     document.getElementById('dataArea').value = '';
@@ -537,7 +758,7 @@ function bindDataSheet() {
   document.getElementById('copyDataBtn').addEventListener('click', () => {
     const v = document.getElementById('dataArea').value;
     if (!v) { toast('Сначала нажмите «Показать JSON» или «Показать CSV»'); return; }
-    copyText(v);
+    copyAny(v);
   });
   document.getElementById('importDataBtn').addEventListener('click', () => {
     importData(document.getElementById('dataArea').value);
@@ -592,14 +813,13 @@ async function checkForUpdates(manual) {
       document.getElementById('updateBtn').classList.remove('hidden');
       if (manual) openUpdateSheet(rel, latest);
       return { available: true, latest, release: rel };
-    } else {
-      if (statusEl) statusEl.textContent = 'у вас последняя версия';
-      if (manual) noteEl.textContent = 'Обновлений нет — установлена самая свежая версия.';
-      if (state.settings.dismissedVersion && cmpVer(state.settings.dismissedVersion, latest) <= 0) {
-        document.getElementById('updateBtn').classList.add('hidden');
-      }
-      return { available: false, latest };
     }
+    if (statusEl) statusEl.textContent = 'у вас последняя версия';
+    if (manual) noteEl.textContent = 'Обновлений нет — установлена самая свежая версия.';
+    if (state.settings.dismissedVersion && cmpVer(state.settings.dismissedVersion, latest) <= 0) {
+      document.getElementById('updateBtn').classList.add('hidden');
+    }
+    return { available: false, latest };
   } catch (e) {
     if (statusEl) statusEl.textContent = 'нет связи с GitHub';
     if (noteEl && manual) noteEl.textContent = 'Не удалось проверить обновления: ' + e.message + '. Проверьте интернет и повторите.';
@@ -639,7 +859,7 @@ function bindUpdate() {
   });
 }
 
-/* ---------------- Инициализация ---------------- */
+/* ---------------- Глобальные обработчики ---------------- */
 function bindGlobal() {
   document.getElementById('prevMonth').addEventListener('click', () => {
     view.m--; if (view.m < 0) { view.m = 11; view.y--; } renderCalendar();
@@ -661,9 +881,8 @@ function bindGlobal() {
       openDay(key);
       return;
     }
-    const hours = rec && rec.hours != null && rec.status === 'work' ? Number(rec.hours) : (Number(state.settings.hoursPerDay) || 8);
+    const hours = rec && rec.hours != null ? Number(rec.hours) : (Number(state.settings.hoursPerDay) || 8);
     state.days[key] = Object.assign({}, rec || {}, { status: 'work', hours });
-    if (!rec || !rec.hours) state.days[key].hours = hours;
     view.y = t.getFullYear(); view.m = t.getMonth();
     save(); renderCalendar();
     toast('Сегодня отмечено как рабочий день');
@@ -689,13 +908,11 @@ function bindGlobal() {
     document.getElementById('hoursInput').value = draft.hours;
   });
 
-  // закрытие листов
   document.querySelectorAll('.sheet-backdrop').forEach(bd => {
     bd.addEventListener('click', (e) => { if (e.target === bd) closeSheet(bd.id); });
   });
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeSheet(b.dataset.close)));
 
-  // свайпы по календарю
   const cal = document.querySelector('.calendar');
   let sx = 0, sy = 0, tracking = false;
   cal.addEventListener('touchstart', (e) => {
@@ -720,7 +937,6 @@ function bindGlobal() {
   });
 }
 
-/* Service worker: офлайн и автообновление веб-версии (только в браузере) */
 function registerSW() {
   const isNative = window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform();
   if (isNative) return;
@@ -746,18 +962,17 @@ function init() {
   bindGlobal();
   bindSettings();
   bindDataSheet();
+  bindStats();
   bindUpdate();
   renderCalendar();
   registerSW();
 
-  // авто-проверка обновлений при запуске (тихо, раз в 6 часов)
   const last = state.settings.lastUpdateCheck || 0;
   if (Date.now() - last > 6 * 60 * 60 * 1000) {
     setTimeout(() => { checkForUpdates(false); }, 1500);
   } else if (state.settings.dismissedVersion && cmpVer(state.settings.dismissedVersion, APP_VERSION) <= 0) {
     document.getElementById('updateStatus').textContent = 'проверится позже';
   }
-  // при возврате в приложение — проверить ещё раз (если давно)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       const last2 = state.settings.lastUpdateCheck || 0;
