@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">TeikerJOB</string>
-    <string name="title_activity_main">TeikerJOB</string>
+    <string name="app_name">Сменка</string>
+    <string name="title_activity_main">Сменка</string>
     <string name="package_name">ru.teiker.teikerjob</string>
     <string name="custom_url_scheme">ru.teiker.teikerjob</string>
 </resources>

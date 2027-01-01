@@ -1,9 +1,10 @@
-/* TeikerJOB — рабочий календарь. Чистый JS, без сборки. */
+/* Сменка — рабочий календарь. Чистый JS, без сборки. */
 'use strict';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
+const APP_NAME = 'Сменка';
 const REPO = 'Teikereu/TeikerJOB';
-const LS_KEY = 'teikerjob_v1';
+const LS_KEY = 'teikerjob_v1'; // ключ хранения не меняем, чтобы сохранить данные пользователей
 
 /* ---------------- Статусы ---------------- */
 const STATUSES = {
@@ -23,6 +24,13 @@ const MONTHS_SHORT = ['янв','фев','мар','апр','май','июн','и�
 const WD_SHORT = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
 const WD_FULL = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
 
+/* Официальные нерабочие праздничные дни РФ (ст. 112 ТК РФ): подсказка для коэффициента */
+const RU_HOLIDAYS = [[1,1],[1,2],[1,3],[1,4],[1,5],[1,6],[1,7],[1,8],[2,23],[3,8],[5,1],[5,9],[6,12],[11,4]];
+function isRuHoliday(date) {
+  const m = date.getMonth() + 1, d = date.getDate();
+  return RU_HOLIDAYS.some(([hm, hd]) => hm === m && hd === d);
+}
+
 /* ---------------- Хранилище ---------------- */
 function defaultSettings() {
   return {
@@ -30,10 +38,11 @@ function defaultSettings() {
     workWeek: [1, 2, 3, 4, 5],
     firstDay: 1,
     rate: 0,
-    hoursPerDay: 8,
+    hoursPerDay: 24,
     overtimeRate: 1.5,
+    holidayRate: 2,
     currency: '₽',
-    schedule: { mode: 'week', work: 1, rest: 3, anchor: todayKey() },
+    schedule: { mode: 'cycle', work: 1, rest: 3, anchor: todayKey() },
     dismissedVersion: null,
     lastUpdateCheck: null
   };
@@ -57,6 +66,7 @@ function loadState() {
     if (!st.settings.schedule || typeof st.settings.schedule !== 'object') st.settings.schedule = { mode: 'week', work: 1, rest: 3, anchor: todayKey() };
     if (st.settings.schedule.mode !== 'cycle' && st.settings.schedule.mode !== 'week') st.settings.schedule.mode = 'week';
     if (!st.settings.schedule.anchor) st.settings.schedule.anchor = todayKey();
+    if (!(Number(st.settings.holidayRate) >= 1)) st.settings.holidayRate = 2;
     return st;
   } catch (e) {
     return defaultState();
@@ -99,15 +109,29 @@ function money(n) {
   return val.toLocaleString('ru-RU') + ' ' + cur;
 }
 
-function dayPay(rec) {
+/* ---------------- Расчёт оплаты ----------------
+   Авто-расчёт для рабочей смены:
+   - часы ≤ нормы → пропорционально ставке (12 ч из 24 ч = 50% ставки);
+   - часы > нормы → ставка + переработка × коэффициент;
+   - праздничный день → результат × праздничный коэффициент.
+   Ручное переопределение (rec.pay) — итоговая сумма за день, без коэффициентов. */
+function autoDayPay(rec) {
   const s = state.settings;
   if (!rec || rec.status !== 'work') return 0;
   const norm = Number(s.hoursPerDay) || 8;
   const rate = Number(s.rate) || 0;
   const h = rec.hours != null ? Number(rec.hours) : norm;
-  if (h <= norm) return rate * (h / norm);
-  const extra = h - norm;
-  return rate + extra * (rate / norm) * (Number(s.overtimeRate) || 1.5);
+  let base;
+  if (h <= norm) base = rate * (h / norm);
+  else base = rate + (h - norm) * (rate / norm) * (Number(s.overtimeRate) || 1.5);
+  if (rec.holiday) base *= (Number(s.holidayRate) || 2);
+  return base;
+}
+
+function dayPay(rec) {
+  if (!rec || rec.status !== 'work') return 0;
+  if (rec.pay != null && isFinite(Number(rec.pay))) return Math.max(0, Number(rec.pay));
+  return autoDayPay(rec);
 }
 
 /* График: дни недели или цикл смен (например 1/3 — сутки через трое) */
@@ -138,7 +162,7 @@ function toast(msg) {
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+  toast._t = setTimeout(() => el.classList.remove('show'), 2400);
 }
 
 /* ---------------- Календарь ---------------- */
@@ -182,12 +206,14 @@ function renderCalendar() {
     if (isToday) cls.push('day-today');
     if (rest) cls.push('day-weekend');
     if (rec && rec.status) cls.push('status-' + rec.status);
+    if (rec && rec.holiday) cls.push('day-holiday');
     const hoursLabel = rec && rec.status === 'work' && rec.hours != null && Number(rec.hours) !== Number(state.settings.hoursPerDay)
       ? `${Number(rec.hours)}ч` : '';
     html += `<button class="${cls.join(' ')}" data-key="${key}" aria-label="${MONTHS_GEN[date.getMonth()]} ${date.getDate()}">
       <span class="day-num">${date.getDate()}</span>
-      ${rec && rec.note ? '<span class="day-note-dot"></span>' : ''}
+      ${rec && rec.holiday ? '<span class="day-holiday-star" aria-hidden="true">★</span>' : ''}
       ${hoursLabel ? `<span class="day-hours">${hoursLabel}</span>` : ''}
+      ${rec && rec.note ? '<span class="day-note-dot"></span>' : ''}
       ${rec && rec.status ? '<span class="day-mark" aria-hidden="true"></span>' : ''}
     </button>`;
   }
@@ -219,7 +245,7 @@ function renderTodaySubtitle() {
 
 function monthStats(y, m) {
   const daysInMonth = new Date(y, m + 1, 0).getDate();
-  let planned = 0, marked = 0, hours = 0, earn = 0;
+  let planned = 0, marked = 0, hours = 0, earn = 0, holidayShifts = 0;
   const perStatus = {};
   for (let d = 1; d <= daysInMonth; d++) {
     const date = new Date(y, m, d);
@@ -230,12 +256,13 @@ function monthStats(y, m) {
       perStatus[rec.status] = (perStatus[rec.status] || 0) + 1;
       if (rec.status === 'work') {
         marked++;
+        if (rec.holiday) holidayShifts++;
         hours += rec.hours != null ? Number(rec.hours) : Number(state.settings.hoursPerDay);
         earn += dayPay(rec);
       }
     }
   }
-  return { planned, marked, hours, earn, perStatus };
+  return { planned, marked, hours, earn, perStatus, holidayShifts };
 }
 
 function renderSummary() {
@@ -266,9 +293,11 @@ function renderLegend() {
     ['sick', 'Больничный'],
     ['trip', 'Командировка']
   ];
-  document.getElementById('legend').innerHTML = items.map(([id, label]) =>
+  let html = items.map(([id, label]) =>
     `<span class="legend-item"><span class="legend-dot" style="background:${STATUSES[id].color}"></span>${label}</span>`
   ).join('');
+  html += `<span class="legend-item"><span class="legend-star">★</span>Праздничный ×${Number(state.settings.holidayRate) || 2}</span>`;
+  document.getElementById('legend').innerHTML = html;
 }
 
 function updateTodayBtn() {
@@ -285,14 +314,16 @@ function openDay(key) {
   editingKey = key;
   const rec = state.days[key];
   const norm = Number(state.settings.hoursPerDay) || 8;
+  const d = parseKey(key);
   draft = {
     status: rec && rec.status ? rec.status : '',
     hours: rec && rec.hours != null ? Number(rec.hours) : norm,
-    note: rec && rec.note ? rec.note : ''
+    note: rec && rec.note ? rec.note : '',
+    pay: rec && rec.pay != null && isFinite(Number(rec.pay)) ? Number(rec.pay) : null,
+    holiday: rec ? !!rec.holiday : isRuHoliday(d)
   };
-  if (!draft.status && isWorkdayBySchedule(parseKey(key))) draft.status = 'work';
+  if (!draft.status && isWorkdayBySchedule(d)) draft.status = 'work';
 
-  const d = parseKey(key);
   document.getElementById('dayTitle').textContent = `${WD_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS_GEN[d.getMonth()]} ${d.getFullYear()}`;
   document.getElementById('dayNote').value = draft.note;
 
@@ -324,6 +355,20 @@ function openDay(key) {
     });
   });
 
+  document.getElementById('dayHolidayBtn').classList.toggle('active', !!draft.holiday);
+  document.getElementById('dayHolidayBtn').querySelector('.holiday-coef').textContent = `×${Number(state.settings.holidayRate) || 2}`;
+  const payInput = document.getElementById('dayPay');
+  payInput.value = draft.pay != null ? Math.round(draft.pay) : '';
+  payInput.oninput = () => {
+    const v = payInput.value.trim();
+    if (v === '') { draft.pay = null; }
+    else {
+      const n = parseFloat(v);
+      if (isFinite(n)) draft.pay = Math.max(0, n);
+    }
+    updatePayHint();
+  };
+
   document.getElementById('dayClear').style.display = rec ? '' : 'none';
   syncDayDraftUI();
   openSheet('dayBackdrop');
@@ -331,10 +376,52 @@ function openDay(key) {
 
 function syncDayDraftUI() {
   const isWork = draft.status === 'work';
-  document.getElementById('hoursRow').classList.toggle('disabled-row', !isWork);
-  document.getElementById('hoursChips').classList.toggle('disabled-row', !isWork);
+  const wb = document.getElementById('workBlock');
+  wb.style.display = isWork ? '' : 'none';
+  document.getElementById('hoursRow').classList.remove('disabled-row');
+  document.getElementById('hoursChips').classList.remove('disabled-row');
   const chips = document.getElementById('hoursChips');
   chips.querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.h) === Number(draft.hours)));
+  const hb = document.getElementById('dayHolidayBtn');
+  hb.classList.toggle('active', !!draft.holiday);
+  syncPayUI();
+}
+
+function syncPayUI() {
+  const s = state.settings;
+  document.getElementById('dayPayCur').textContent = s.currency || '₽';
+  const inp = document.getElementById('dayPay');
+  const isOv = draft.pay != null;
+  const auto = autoDayPay({ status: 'work', hours: draft.hours, holiday: draft.holiday });
+  if (document.activeElement !== inp) {
+    inp.value = isOv ? Math.round(draft.pay) : '';
+  }
+  inp.placeholder = isOv ? '' : 'авто ' + Math.round(auto).toLocaleString('ru-RU');
+  updatePayHint();
+}
+
+function updatePayHint() {
+  const s = state.settings;
+  const el = document.getElementById('dayPayHint');
+  if (!el || !draft) return;
+  const norm = Number(s.hoursPerDay) || 8;
+  const h = Number(draft.hours) || 0;
+  const isOv = draft.pay != null && isFinite(Number(draft.pay));
+  const auto = autoDayPay({ status: 'work', hours: draft.hours, holiday: draft.holiday });
+  let hint;
+  if (isOv) {
+    hint = `Своя стоимость дня: <b>${money(draft.pay)}</b> — итоговая сумма, праздничный коэффициент не применяется`;
+  } else {
+    const parts = [];
+    if (h < norm) parts.push(`${Math.round((h / norm) * 100)}% ставки (${h} из ${norm} ч)`);
+    else if (h > norm) parts.push(`ставка + ${h - norm} ч ×${Number(s.overtimeRate) || 1.5}`);
+    else parts.push('полная ставка');
+    if (draft.holiday) parts.push(`праздничный ×${Number(s.holidayRate) || 2}`);
+    hint = `Авто: <b>${money(auto)}</b> · ${parts.join(' · ')}`;
+    if (!(Number(s.rate) > 0)) hint += ' · задайте ставку в настройках';
+    else if (editingKey && isRuHoliday(parseKey(editingKey)) && !draft.holiday) hint += ` · гос. праздник РФ — можно включить ×${Number(s.holidayRate) || 2}`;
+  }
+  el.innerHTML = hint;
 }
 
 function clampHours(v) {
@@ -354,14 +441,19 @@ function saveDay() {
     else delete state.days[editingKey];
   } else {
     const rec = { status: draft.status };
-    if (draft.status === 'work') rec.hours = hours;
+    if (draft.status === 'work') {
+      rec.hours = hours;
+      if (draft.pay != null && isFinite(Number(draft.pay))) rec.pay = Math.max(0, Math.round(Number(draft.pay)));
+      if (draft.holiday) rec.holiday = true;
+    }
     if (note) rec.note = note;
     state.days[editingKey] = rec;
   }
+  const saved = state.days[editingKey];
   save();
   closeSheet('dayBackdrop');
   renderCalendar();
-  if (draft.status === 'work') toast(`Отмечено: рабочий день, ${hours} ч`);
+  if (draft.status === 'work') toast(`Смена ${hours} ч · ${money(dayPay(saved))}${draft.holiday ? ' · праздничный' : ''}`);
   else if (draft.status) toast(`Отмечено: ${STATUSES[draft.status].label}`);
   else toast('Отметка снята');
 }
@@ -394,7 +486,7 @@ function syncSettingsUI() {
   const s = state.settings;
   document.documentElement.setAttribute('data-theme', s.theme);
   const tc = document.querySelector('meta[name="theme-color"]');
-  if (tc) tc.setAttribute('content', s.theme === 'dark' ? '#0b0e13' : '#f2f4f8');
+  if (tc) tc.setAttribute('content', s.theme === 'dark' ? '#070a11' : '#eef1f7');
 
   document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('active', b.dataset.theme === s.theme));
   document.querySelectorAll('#firstDaySeg button').forEach(b => b.classList.toggle('active', Number(b.dataset.fd) === Number(s.firstDay)));
@@ -420,6 +512,7 @@ function syncSettingsUI() {
   document.getElementById('setRate').value = s.rate;
   document.getElementById('setHours').value = s.hoursPerDay;
   document.getElementById('setOvertime').value = s.overtimeRate;
+  document.getElementById('setHoliday').value = s.holidayRate;
   document.getElementById('setCurrency').value = s.currency;
   document.getElementById('unitAfterRate').textContent = s.currency || '₽';
   document.getElementById('currentVersion').textContent = APP_VERSION;
@@ -467,18 +560,20 @@ function fillMonthBySchedule() {
   const { y, m } = view;
   const daysInMonth = new Date(y, m + 1, 0).getDate();
   const norm = Number(state.settings.hoursPerDay) || 8;
-  let added = 0;
+  let added = 0, holidays = 0;
   for (let d = 1; d <= daysInMonth; d++) {
     const date = new Date(y, m, d);
     if (!isWorkdayBySchedule(date)) continue;
     const key = keyOf(y, m, d);
     const rec = state.days[key];
     if (rec && rec.status) continue;
-    state.days[key] = Object.assign({}, rec || {}, { status: 'work', hours: norm });
+    const r = Object.assign({}, rec || {}, { status: 'work', hours: norm });
+    if (isRuHoliday(date)) { r.holiday = true; holidays++; }
+    state.days[key] = r;
     added++;
   }
   save(); renderCalendar();
-  toast(added ? `Отмечено по графику: ${added} дн. · смена ${norm} ч` : 'Все дни по графику уже отмечены');
+  toast(added ? `Отмечено по графику: ${added} дн.${holidays ? ` (праздничных: ${holidays})` : ''} · смена ${norm} ч` : 'Все дни по графику уже отмечены');
 }
 
 function bindSettings() {
@@ -523,12 +618,14 @@ function bindSettings() {
       if (max != null) v = Math.min(max, v);
       state.settings[prop] = v;
       save(); renderSummary(); renderScheduleUI();
+      if (prop === 'holidayRate') renderLegend();
     });
     el.addEventListener('blur', () => { el.value = state.settings[prop]; });
   };
   onNum('setRate', 'rate', 0, null);
   onNum('setHours', 'hoursPerDay', 0.5, 24);
   onNum('setOvertime', 'overtimeRate', 1, 10);
+  onNum('setHoliday', 'holidayRate', 1, 10);
 
   const cur = document.getElementById('setCurrency');
   cur.addEventListener('input', () => {
@@ -545,7 +642,7 @@ function bindSettings() {
 
 /* ---------------- Статистика ---------------- */
 function allTimeStats() {
-  let shifts = 0, hours = 0, earn = 0, overtimeHours = 0, notes = 0;
+  let shifts = 0, hours = 0, earn = 0, overtimeHours = 0, notes = 0, holidayShifts = 0;
   const norm = Number(state.settings.hoursPerDay) || 8;
   const perStatus = {};
   for (const k of Object.keys(state.days)) {
@@ -555,13 +652,14 @@ function allTimeStats() {
     if (r.status) perStatus[r.status] = (perStatus[r.status] || 0) + 1;
     if (r.status === 'work') {
       shifts++;
+      if (r.holiday) holidayShifts++;
       const h = r.hours != null ? Number(r.hours) : norm;
       hours += h;
       earn += dayPay(r);
       if (h > norm) overtimeHours += (h - norm);
     }
   }
-  return { shifts, hours, earn, overtimeHours, notes, perStatus };
+  return { shifts, hours, earn, overtimeHours, notes, perStatus, holidayShifts };
 }
 
 function lastSixMonths() {
@@ -584,16 +682,16 @@ function renderStats() {
 
   let html = '';
   html += `<div class="stats-grid">
-    <div class="stat-tile"><div class="st-label">Смен всего</div><div class="st-value">${a.shifts}</div><div class="st-sub">${a.notes} заметок</div></div>
+    <div class="stat-tile"><div class="st-label">Смен всего</div><div class="st-value">${a.shifts}</div><div class="st-sub">${a.holidayShifts ? `праздничных: ${a.holidayShifts}` : `${a.notes} заметок`}</div></div>
     <div class="stat-tile"><div class="st-label">Часов всего</div><div class="st-value">${Number(a.hours.toFixed(1)).toLocaleString('ru-RU')}</div><div class="st-sub">переработка ${Number(a.overtimeHours.toFixed(1)).toLocaleString('ru-RU')} ч</div></div>
-    <div class="stat-tile"><div class="st-label">Заработок всего</div><div class="st-value">${money(a.earn)}</div><div class="st-sub">по ставке ${money(state.settings.rate)}</div></div>
+    <div class="stat-tile"><div class="st-label">Заработок всего</div><div class="st-value">${money(a.earn)}</div><div class="st-sub">ставка ${money(state.settings.rate)}</div></div>
     <div class="stat-tile"><div class="st-label">${monthLabel}</div><div class="st-value">${ms.marked} / ${ms.planned}</div><div class="st-sub">${money(ms.earn)} · ${Number(ms.hours.toFixed(1)).toLocaleString('ru-RU')} ч</div></div>
   </div>`;
 
   html += `<div class="stats-section-title">Смены за 6 месяцев</div><div class="chart">`;
   for (const mm of months) {
     const pct = Math.round((mm.shifts / maxShifts) * 100);
-    const isCur = mm.y === nowYear() && mm.m === nowMonth();
+    const isCur = mm.m === nowMonth() && mm.y === nowYear();
     html += `<div class="chart-col">
       <div class="chart-val">${mm.shifts || ''}</div>
       <div class="chart-bar-wrap"><div class="chart-bar${mm.shifts ? '' : ' dim'}" style="height:${Math.max(pct, mm.shifts ? 6 : 4)}%"></div></div>
@@ -603,9 +701,8 @@ function renderStats() {
   html += `</div>`;
 
   const statusIds = ['work', 'dayoff', 'vacation', 'sick', 'trip'];
-  const allCounts = Object.assign({}, a.perStatus);
   const rows = statusIds.map(id => {
-    const cnt = allCounts[id] || 0;
+    const cnt = a.perStatus[id] || 0;
     if (!cnt) return '';
     return `<div class="break-row"><span class="break-dot" style="background:${STATUSES[id].color}"></span>${STATUSES[id].label}<b>${cnt}</b></div>`;
   }).join('');
@@ -620,7 +717,9 @@ function nowMonth() { return new Date().getMonth(); }
 function monthReportText() {
   const s = monthStats(view.y, view.m);
   const pct = s.planned ? Math.round((s.marked / s.planned) * 100) : 0;
-  return `TeikerJOB · ${MONTHS[view.m]} ${view.y}\nСмен: ${s.marked} · Часов: ${Number(s.hours.toFixed(1)).toLocaleString('ru-RU')} · Заработок: ${money(s.earn)}\nПо графику: ${s.planned} дн. · Выполнено: ${pct}%`;
+  let txt = `${APP_NAME} · ${MONTHS[view.m]} ${view.y}\nСмен: ${s.marked} · Часов: ${Number(s.hours.toFixed(1)).toLocaleString('ru-RU')} · Заработок: ${money(s.earn)}\nПо графику: ${s.planned} дн. · Выполнено: ${pct}%`;
+  if (s.holidayShifts) txt += ` · Праздничных смен: ${s.holidayShifts}`;
+  return txt;
 }
 
 async function copyAny(text) {
@@ -658,7 +757,7 @@ function bindStats() {
 
 /* ---------------- Экспорт / импорт ---------------- */
 function exportJson() {
-  return JSON.stringify({ app: 'TeikerJOB', version: APP_VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2);
+  return JSON.stringify({ app: 'Smenka', version: APP_VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2);
 }
 
 function csvEscape(v) {
@@ -668,10 +767,10 @@ function csvEscape(v) {
 
 function exportCsv() {
   const keys = Object.keys(state.days).sort();
-  const lines = ['Дата;Статус;Часы;Заметка'];
+  const lines = ['Дата;Статус;Часы;Стоимость;Праздничный;Заметка'];
   for (const k of keys) {
     const r = state.days[k];
-    lines.push([k, r.status || '', r.hours != null ? r.hours : '', r.note || ''].map(csvEscape).join(';'));
+    lines.push([k, r.status || '', r.hours != null ? r.hours : '', r.pay != null ? r.pay : '', r.holiday ? 'да' : '', r.note || ''].map(csvEscape).join(';'));
   }
   return lines.join('\r\n') + '\r\n';
 }
@@ -708,6 +807,7 @@ function importData(text) {
       if (!Array.isArray(st.settings.workWeek)) st.settings.workWeek = [1,2,3,4,5];
       if (!st.settings.schedule || typeof st.settings.schedule !== 'object') st.settings.schedule = { mode: 'week', work: 1, rest: 3, anchor: todayKey() };
       if (!st.settings.schedule.anchor) st.settings.schedule.anchor = todayKey();
+      if (!(Number(st.settings.holidayRate) >= 1)) st.settings.holidayRate = 2;
       st.days = src.days || {};
       state = st;
       save(); syncSettingsUI(); renderCalendar(); closeSheet('dataBackdrop');
@@ -717,19 +817,22 @@ function importData(text) {
     const rows = parseCsv(trimmed);
     if (!rows.length) { toast('CSV пустой'); return; }
     const header = rows[0].map(c => c.trim().toLowerCase());
-    const hasHeader = header[0] === 'дата' || header[0] === 'date' || !/^\d{4}-\d{2}-\d{2}$/.test(header[0]);
+    const hasHeader = !/^\d{4}-\d{2}-\d{2}$/.test(header[0]);
     const start = hasHeader ? 1 : 0;
     const valid = new Set(Object.keys(STATUSES));
     const days = {};
     let imported = 0;
     for (let i = start; i < rows.length; i++) {
-      const [date, status, hours, note] = rows[i];
+      const [date, status, hours, pay, holiday, note] = rows[i];
       const d = (date || '').trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
       const st = (status || '').trim();
       const rec = { status: valid.has(st) ? st : '' };
       const h = parseFloat(String(hours || '').replace(',', '.'));
       if (isFinite(h)) rec.hours = h;
+      const p = parseFloat(String(pay || '').replace(',', '.'));
+      if (isFinite(p)) rec.pay = p;
+      if (/^(да|1|true|yes)$/i.test((holiday || '').trim())) rec.holiday = true;
       if ((note || '').trim()) rec.note = note.trim();
       if (!rec.status && !rec.note) continue;
       if (rec.status === 'work' && rec.hours == null) rec.hours = Number(state.settings.hoursPerDay) || 8;
@@ -882,7 +985,9 @@ function bindGlobal() {
       return;
     }
     const hours = rec && rec.hours != null ? Number(rec.hours) : (Number(state.settings.hoursPerDay) || 8);
-    state.days[key] = Object.assign({}, rec || {}, { status: 'work', hours });
+    const next = Object.assign({}, rec || {}, { status: 'work', hours });
+    if (!rec && isRuHoliday(t)) next.holiday = true;
+    state.days[key] = next;
     view.y = t.getFullYear(); view.m = t.getMonth();
     save(); renderCalendar();
     toast('Сегодня отмечено как рабочий день');
@@ -906,6 +1011,16 @@ function bindGlobal() {
   });
   document.getElementById('hoursInput').addEventListener('blur', () => {
     document.getElementById('hoursInput').value = draft.hours;
+  });
+
+  document.getElementById('dayPayReset').addEventListener('click', () => {
+    draft.pay = null;
+    document.getElementById('dayPay').value = '';
+    syncPayUI();
+  });
+  document.getElementById('dayHolidayBtn').addEventListener('click', () => {
+    draft.holiday = !draft.holiday;
+    syncDayDraftUI();
   });
 
   document.querySelectorAll('.sheet-backdrop').forEach(bd => {

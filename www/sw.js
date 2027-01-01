@@ -1,5 +1,5 @@
-/* TeikerJOB service worker: офлайн-кэш + автообновление веб-версии */
-const CACHE = 'teikerjob-1.1.0';
+﻿/* TeikerJOB service worker: РѕС„Р»Р°Р№РЅ-РєСЌС€ + Р°РІС‚РѕРѕР±РЅРѕРІР»РµРЅРёРµ РІРµР±-РІРµСЂСЃРёРё */
+const CACHE = 'smenka-1.2.0';
 const ASSETS = [
   './',
   './index.html',
@@ -27,7 +27,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // запросы к GitHub API — всегда сеть
+  // Р·Р°РїСЂРѕСЃС‹ Рє GitHub API вЂ” РІСЃРµРіРґР° СЃРµС‚СЊ
   if (url.hostname !== self.location.hostname) return;
 
   event.respondWith(
@@ -40,3 +40,4 @@ self.addEventListener('fetch', (event) => {
     }).catch(() => caches.match(req).then(hit => hit || caches.match('./index.html')))
   );
 });
+

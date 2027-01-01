@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b0e13">
+<meta name="theme-color" content="#070a11">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>TeikerJOB — рабочий календарь</title>
+<title>Сменка — рабочий календарь</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -18,9 +18,9 @@
 
   <header class="topbar">
     <div class="brand">
-      <img class="brand-img" src="icons/icon-192.png" alt="TeikerJOB">
+      <img class="brand-img" src="icons/icon-192.png" alt="Сменка">
       <div class="brand-text">
-        <div class="brand-name">Teiker<em>JOB</em></div>
+        <div class="brand-name">Смен<em>ка</em></div>
         <div class="brand-sub" id="todaySubtitle">—</div>
       </div>
     </div>
@@ -49,6 +49,12 @@
   <section class="hero">
     <div class="ring-wrap">
       <svg class="ring" viewBox="0 0 100 100">
+        <defs>
+          <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ffd166"/>
+            <stop offset="1" stop-color="#ff7a00"/>
+          </linearGradient>
+        </defs>
         <circle cx="50" cy="50" r="42" class="ring-bg"/>
         <circle cx="50" cy="50" r="42" class="ring-fg" id="ringFill"/>
       </svg>
@@ -105,20 +111,45 @@
       </div>
       <button class="icon-btn sheet-close" data-close="dayBackdrop" aria-label="Закрыть">✕</button>
     </div>
-    <div class="status-grid" id="statusGrid"></div>
-    <div class="hours-row" id="hoursRow">
-      <div class="hours-label">Часов в смене</div>
-      <div class="stepper">
-        <button class="step-btn" id="hoursMinus">−</button>
-        <input type="number" id="hoursInput" min="0" max="24" step="1" inputmode="decimal">
-        <button class="step-btn" id="hoursPlus">+</button>
+
+    <div class="sheet-scroll">
+      <div class="status-grid" id="statusGrid"></div>
+
+      <div id="workBlock">
+        <div class="hours-row" id="hoursRow">
+          <div class="hours-label">Часов в смене</div>
+          <div class="stepper">
+            <button class="step-btn" id="hoursMinus">−</button>
+            <input type="number" id="hoursInput" min="0" max="24" step="1" inputmode="decimal">
+            <button class="step-btn" id="hoursPlus">+</button>
+          </div>
+        </div>
+        <div class="hours-chips" id="hoursChips"></div>
+
+        <div class="pay-box" id="payBox">
+          <div class="pay-line">
+            <span class="pay-label">Стоимость смены</span>
+            <div class="pay-input-wrap">
+              <input type="number" id="dayPay" inputmode="decimal" placeholder="авто">
+              <span class="unit" id="dayPayCur">₽</span>
+              <button class="mini-btn" id="dayPayReset" type="button" title="Вернуть авто-расчёт">авто</button>
+            </div>
+          </div>
+          <div class="pay-hint" id="dayPayHint">—</div>
+          <button class="holiday-toggle" id="dayHolidayBtn" type="button">
+            <span class="star">★</span>
+            <span>Праздничный день</span>
+            <span class="holiday-coef" id="holidayCoefLabel">×2</span>
+          </button>
+        </div>
       </div>
+
+      <label class="note-label" for="dayNote">Заметка</label>
+      <textarea id="dayNote" rows="2" maxlength="300" placeholder="Например: сутки, подмена, объект №3…"></textarea>
     </div>
-    <div class="hours-chips" id="hoursChips"></div>
-    <label class="note-label" for="dayNote">Заметка</label>
-    <textarea id="dayNote" rows="2" maxlength="300" placeholder="Например: сутки, подмена, объект №3…"></textarea>
+
     <div class="sheet-actions">
-      <button class="btn-ghost" id="dayClear">Снять отметку</button>
+      <button class="btn-ghost" id="dayClear">Снять</button>
       <button class="btn-primary" id="daySave">Сохранить</button>
     </div>
   </div>
@@ -130,7 +161,7 @@
     <div class="sheet-grip"></div>
     <div class="sheet-head">
       <div>
-        <div class="sheet-kicker">TeikerJOB</div>
+        <div class="sheet-kicker">Сменка</div>
         <h2>Настройки</h2>
       </div>
       <button class="icon-btn sheet-close" data-close="settingsBackdrop" aria-label="Закрыть">✕</button>
@@ -201,7 +232,7 @@
       <div class="set-group">
         <div class="set-title">Оплата и смены</div>
         <div class="set-row">
-          <span>Ставка за смену</span>
+          <span>Ставка за смену (норма)</span>
           <div class="num-wrap"><input type="number" id="setRate" min="0" step="50" inputmode="decimal"><span class="unit" id="unitAfterRate">₽</span></div>
         </div>
         <div class="set-row">
@@ -213,9 +244,14 @@
           <div class="num-wrap"><input type="number" id="setOvertime" min="1" step="0.1" inputmode="decimal"><span class="unit">×</span></div>
         </div>
         <div class="set-row">
+          <span>Праздничный день, коэффициент</span>
+          <div class="num-wrap"><input type="number" id="setHoliday" min="1" step="0.5" inputmode="decimal"><span class="unit">×</span></div>
+        </div>
+        <div class="set-row">
           <span>Валюта</span>
           <div class="num-wrap"><input type="text" id="setCurrency" maxlength="4" style="width:56px;text-align:center"></div>
         </div>
+        <div class="pay-note">Смена короче нормы считается пропорционально: например 12 ч при норме 24 ч — это 50% ставки. Стоимость можно переопределить вручную в карточке дня.</div>
       </div>
 
       <div class="set-group">
@@ -231,7 +267,7 @@
         <div class="update-card">
           <div class="update-row">
             <div>
-              <div class="update-name">TeikerJOB</div>
+              <div class="update-name">Сменка</div>
               <div class="update-ver">Версия <span id="currentVersion">—</span> · <span id="updateStatus">проверка…</span></div>
             </div>
             <button class="btn-secondary small" id="checkUpdateBtn">Проверить</button>
@@ -243,7 +279,7 @@
 
       <div class="set-group">
         <div class="set-title">О приложении</div>
-        <p class="about-text">TeikerJOB — рабочий календарь для сменных рабочих: отмечайте смены, часы, переработки и заметки. Данные хранятся только на устройстве. Автообновления — через <a class="link-inline" href="https://github.com/Teikereu/TeikerJOB" target="_blank" rel="noopener">GitHub</a>.</p>
+        <p class="about-text">Сменка — рабочий календарь для сменных рабочих: отмечайте смены, часы, переработки, праздничные и свою стоимость смены. Данные хранятся только на устройстве. Автообновления — через <a class="link-inline" href="https://github.com/Teikereu/TeikerJOB" target="_blank" rel="noopener">GitHub</a>.</p>
       </div>
     </div>
   </div>
